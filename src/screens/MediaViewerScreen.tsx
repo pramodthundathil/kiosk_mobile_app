@@ -32,6 +32,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
+  Home,
 } from 'lucide-react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { kioskColors, kioskRadii, kioskShadows, crispLettering } from '../theme/kioskTheme';
@@ -55,6 +56,7 @@ interface MediaViewerScreenProps {
   initialAssetId?: string | null;
   metrics: KioskResponsiveMetrics;
   onBack: () => void;
+  onHome?: () => void;
 }
 
 // Dedicated Kiosk Video Player with touch controls
@@ -266,6 +268,7 @@ export const MediaViewerScreen: React.FC<MediaViewerScreenProps> = ({
   initialAssetId,
   metrics,
   onBack,
+  onHome,
 }) => {
   const { isLandscape, scaleFont, scaleSpacing, crispTextProps } = metrics;
   const scrollViewRef = useRef<ScrollView>(null);
@@ -533,6 +536,15 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
           <View style={styles.headerLandscapeRow}>
             <View style={styles.headerLeftCluster}>
               <TouchableOpacity
+                style={styles.homeBtn}
+                onPress={onHome || onBack}
+                activeOpacity={0.88}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
                 style={styles.backButton}
                 onPress={onBack}
                 activeOpacity={0.85}
@@ -566,21 +578,32 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
         ) : (
           // ── PORTRAIT TWO-TIER RESPONSIVE HEADER ──
           <View style={styles.headerPortraitStack}>
-            {/* Row 1: Back to Product Button */}
+            {/* Row 1: Back to Product Button & Home Button */}
             <View style={styles.portraitTopControlsRow}>
-              <TouchableOpacity
-                style={styles.backButton}
-                onPress={onBack}
-                activeOpacity={0.85}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <View style={styles.backButtonIconCircle}>
-                  <ArrowLeft size={scaleFont(14)} color="#FFFFFF" strokeWidth={2.6} />
-                </View>
-                <Text style={[styles.backButtonText, { fontSize: scaleFont(12.5) }]} {...crispTextProps}>
-                  Back to Product
-                </Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <TouchableOpacity
+                  style={styles.homeBtn}
+                  onPress={onHome || onBack}
+                  activeOpacity={0.88}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.backButton}
+                  onPress={onBack}
+                  activeOpacity={0.85}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <View style={styles.backButtonIconCircle}>
+                    <ArrowLeft size={scaleFont(14)} color="#FFFFFF" strokeWidth={2.6} />
+                  </View>
+                  <Text style={[styles.backButtonText, { fontSize: scaleFont(12.5) }]} {...crispTextProps}>
+                    Back to Product
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Row 2: Heading (Product Name) */}
@@ -688,7 +711,7 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
           <View style={styles.stripTitleRow}>
             <Sparkles size={isLandscape ? scaleFont(12) : scaleFont(14)} color="#FFC107" strokeWidth={2.4} />
             <Text style={[styles.stripTitle, { fontSize: isLandscape ? scaleFont(11) : scaleFont(12.5) }]}>
-              All Product Media Assets ({mediaList.length})
+              All Product Media Assets
             </Text>
           </View>
           <Text style={[styles.stripCounterText, { fontSize: isLandscape ? scaleFont(10.5) : scaleFont(11.5) }]}>
@@ -767,6 +790,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     width: '100%',
+  },
+  homeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: kioskRadii.md,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+    marginRight: 10,
   },
   headerLeftCluster: {
     flexDirection: 'row',

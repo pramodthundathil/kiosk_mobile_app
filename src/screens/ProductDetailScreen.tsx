@@ -43,6 +43,7 @@ import { WhiteboardModal } from '../components/WhiteboardModal';
 import { ProductMediaGallery } from '../components/ProductMediaGallery';
 import { KioskScrollContainer } from '../components/KioskScrollContainer';
 import { ExcelLogoSvg, SinceLogoSvg } from '../components/SvgLogos';
+import { KioskGlobalSearchBar } from '../components/KioskGlobalSearchBar';
 import { analyticsService } from '../services/analyticsService';
 import { useAppVersion } from '../hooks/useAppVersion';
 
@@ -54,6 +55,7 @@ interface ProductDetailScreenProps {
   metrics: KioskResponsiveMetrics;
   onBack: () => void;
   onOpenMediaViewer?: (product: KioskProduct, initialAssetId?: string) => void;
+  onSelectProduct?: (product: KioskProduct) => void;
 }
 
 export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
@@ -62,6 +64,7 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
   metrics,
   onBack,
   onOpenMediaViewer,
+  onSelectProduct,
 }) => {
   const { isLandscape, scaleFont, scaleSpacing, crispTextProps } = metrics;
   const appVersion = useAppVersion();
@@ -554,14 +557,9 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
             style={styles.landscapeTopHeader}
           >
             <View style={styles.logoSection}>
-              <SinceLogoSvg
-                width={scaleSpacing(38)}
-                height={scaleSpacing(36)}
-                style={{ marginRight: scaleSpacing(10) }}
-              />
               <ExcelLogoSvg
-                width={scaleSpacing(142)}
-                height={scaleSpacing(38)}
+                width={scaleSpacing(152)}
+                height={scaleSpacing(40)}
               />
             </View>
 
@@ -572,24 +570,21 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
                 style={styles.homeBtn}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Home size={16} color="#FFFFFF" strokeWidth={kioskIcons.strokeWidth} />
+                <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
               </TouchableOpacity>
 
-              <View style={styles.landscapeSearchContainer}>
-                <Search size={scaleFont(14)} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder="Search products..."
-                  placeholderTextColor={kioskColors.textLightMuted}
-                  style={[styles.landscapeSearchInput, { fontSize: scaleFont(13) }]}
-                />
-                {searchQuery ? (
-                  <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
-                    <X size={scaleFont(13)} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
+              <KioskGlobalSearchBar
+                products={allProducts || []}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onSelectProduct={(p) => {
+                  if (onSelectProduct) {
+                    onSelectProduct(p);
+                  }
+                }}
+                metrics={metrics}
+                isLandscape={true}
+              />
 
               <TouchableOpacity
                 activeOpacity={0.88}
@@ -624,11 +619,7 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
             style={[styles.portraitExpandedHeaderBg, { minHeight: scaleSpacing(110) }]}
           >
             <View style={styles.portraitHeaderTopRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(8) }}>
-                <SinceLogoSvg
-                  width={scaleSpacing(34)}
-                  height={scaleSpacing(32)}
-                />
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <ExcelLogoSvg
                   width={scaleSpacing(130)}
                   height={scaleSpacing(36)}
@@ -636,6 +627,16 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
               </View>
 
               <View style={styles.portraitHeaderActionsRow}>
+                {/* Home Button (Icon only matching landscape) */}
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onPress={onBack}
+                  style={styles.homeBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+                </TouchableOpacity>
+
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => setIsSearchOpen((prev) => !prev)}
@@ -662,22 +663,20 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
           {/* Expandable Search Input in Portrait */}
           {isSearchOpen && (
             <View style={styles.portraitSearchBarWrapper}>
-              <View style={styles.portraitSearchContainer}>
-                <Search size={14} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder="Search earthing products..."
-                  placeholderTextColor={kioskColors.textLightMuted}
-                  autoFocus={isSearchOpen}
-                  style={styles.portraitSearchInput}
-                />
-                {searchQuery ? (
-                  <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
-                    <X size={14} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
+              <KioskGlobalSearchBar
+                products={allProducts || []}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onSelectProduct={(p) => {
+                  if (onSelectProduct) {
+                    onSelectProduct(p);
+                  }
+                }}
+                metrics={metrics}
+                isLandscape={false}
+                autoFocus={isSearchOpen}
+                onClose={() => setIsSearchOpen(false)}
+              />
             </View>
           )}
 
@@ -1149,20 +1148,10 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
       {isLandscape ? (
         /* LANDSCAPE BOTTOM FOOTER */
         <View style={styles.landscapeBottomFooter}>
-          <TouchableOpacity style={styles.languageBtn} activeOpacity={0.8}>
-            <Globe size={scaleFont(13)} color={kioskColors.textSecondary} strokeWidth={kioskIcons.strokeWidth} />
-            <Text style={[styles.languageBtnText, { fontSize: scaleFont(12) }]} {...crispTextProps}>
-              English
-            </Text>
-            <ChevronDown size={scaleFont(11)} color={kioskColors.textSecondary} strokeWidth={kioskIcons.strokeWidth} />
-          </TouchableOpacity>
+          <View style={{ flex: 1 }} />
 
           <View style={styles.footerRightRow}>
             <View style={styles.clockSection}>
-              <Text style={[styles.clockTime, { fontSize: scaleFont(13) }]} {...crispTextProps}>
-                {currentTime}
-              </Text>
-              <View style={styles.clockDivider} />
               <Text style={[styles.clockDate, { fontSize: scaleFont(12.5) }]} {...crispTextProps}>
                 {currentDate}
               </Text>
@@ -1211,8 +1200,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     height: 52,
-    overflow: 'hidden',
-    zIndex: 10,
+    zIndex: 1000,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.18)',
     shadowColor: '#000',
@@ -1240,15 +1228,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   homeBtn: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: kioskRadii.md,
-    backgroundColor: kioskColors.accentBlue,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: kioskColors.accentBlue,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.15,
     shadowRadius: 3,
     elevation: 3,
   },
@@ -1355,6 +1345,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: '#CBD5E1',
+    zIndex: 1000,
   },
   portraitSearchContainer: {
     flexDirection: 'row',

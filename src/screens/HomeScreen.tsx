@@ -215,6 +215,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onLogout, isScreensaverA
             handleOpenProductDetail(prod);
           }
         }}
+        onSelectProduct={handleOpenProductDetail}
       />
     );
   }
@@ -227,6 +228,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onLogout, isScreensaverA
         initialAssetId={selectedMediaAssetId}
         metrics={responsiveMetrics}
         onBack={handleBackFromMediaViewer}
+        onHome={handleBackToCatalog}
       />
     );
   }
@@ -240,6 +242,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onLogout, isScreensaverA
         metrics={responsiveMetrics}
         onBack={handleBackToCatalog}
         onOpenMediaViewer={handleOpenMediaViewer}
+        onSelectProduct={handleOpenProductDetail}
       />
     );
   }
@@ -250,6 +253,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onLogout, isScreensaverA
       <CompanyInfoScreen
         metrics={responsiveMetrics}
         onBack={handleBackToCatalog}
+        allProducts={products}
+        onSelectProduct={handleOpenProductDetail}
       />
     );
   }

@@ -7,54 +7,104 @@ import {
   Text,
   Animated,
   Platform,
-  Modal,
   BackHandler,
   Easing,
 } from 'react-native';
 import { Touchpad } from 'lucide-react-native';
 import { KioskResponsiveMetrics, KioskScreensaver } from '../types/kiosk';
-import { getCachedScreensavers } from '../services/api';
+import { getCachedScreensavers, fetchScreensavers } from '../services/api';
 import { mediaCacheService } from '../services/mediaCacheService';
+import { syncService } from '../services/syncService';
 
 interface AttractLoopProps {
   metrics: KioskResponsiveMetrics;
   onDismiss: () => void;
   screensavers?: KioskScreensaver[];
+  isActive?: boolean;
 }
 
-const DEFAULT_LANDSCAPE_SCREENSAVERS: Partial<KioskScreensaver>[] = [
+// 100% Guaranteed Offline Fallback Assets (Bundled into app APK - never fail without internet)
+const BUNDLED_LANDSCAPE_ASSETS = [
+  require('../../assets/copper_rods_4k_ultra_hd.png'),
+  require('../../assets/portrait_nature_footer.png'),
+  require('../../assets/portrait_earth_header.png'),
+  require('../../assets/COPER.webp'),
+];
+
+const BUNDLED_PORTRAIT_ASSETS = [
+  require('../../assets/kiosk_cat_electrical_earthing.png'),
+  require('../../assets/kiosk_cat_lightning_protection.png'),
+  require('../../assets/kiosk_cat_cable_trays.png'),
+  require('../../assets/kiosk_cat_electrical_enclosures.png'),
+  require('../../assets/sidebar.png'),
+];
+
+const DEFAULT_LANDSCAPE_SCREENSAVERS: (Partial<KioskScreensaver> & { localAsset?: any })[] = [
   {
-    id: 'default-l-1',
-    image_url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1920&q=80',
+    id: 'bundled-l-1',
+    title: 'Excel Earthing Showcase',
     duration_seconds: 8,
     orientation: 'LANDSCAPE',
+    localAsset: BUNDLED_LANDSCAPE_ASSETS[0],
   },
   {
-    id: 'default-l-2',
-    image_url: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1920&q=80',
+    id: 'bundled-l-2',
+    title: 'Advanced Earthing Solutions',
     duration_seconds: 8,
     orientation: 'LANDSCAPE',
+    localAsset: BUNDLED_LANDSCAPE_ASSETS[1],
   },
   {
-    id: 'default-l-3',
-    image_url: 'https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=1920&q=80',
+    id: 'bundled-l-3',
+    title: 'Infrastructure & Safety',
     duration_seconds: 8,
     orientation: 'LANDSCAPE',
+    localAsset: BUNDLED_LANDSCAPE_ASSETS[2],
+  },
+  {
+    id: 'bundled-l-4',
+    title: 'Pure Copper Bonded Rods',
+    duration_seconds: 8,
+    orientation: 'LANDSCAPE',
+    localAsset: BUNDLED_LANDSCAPE_ASSETS[3],
   },
 ];
 
-const DEFAULT_PORTRAIT_SCREENSAVERS: Partial<KioskScreensaver>[] = [
+const DEFAULT_PORTRAIT_SCREENSAVERS: (Partial<KioskScreensaver> & { localAsset?: any })[] = [
   {
-    id: 'default-p-1',
-    image_url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1080&h=1920&q=80',
+    id: 'bundled-p-1',
+    title: 'Excel Earthing Showcase',
     duration_seconds: 8,
     orientation: 'PORTRAIT',
+    localAsset: BUNDLED_PORTRAIT_ASSETS[0],
   },
   {
-    id: 'default-p-2',
-    image_url: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1080&h=1920&q=80',
+    id: 'bundled-p-2',
+    title: 'Safe & Reliable Grounding',
     duration_seconds: 8,
     orientation: 'PORTRAIT',
+    localAsset: BUNDLED_PORTRAIT_ASSETS[1],
+  },
+  {
+    id: 'bundled-p-3',
+    title: 'Lightning Protection Systems',
+    duration_seconds: 8,
+    orientation: 'PORTRAIT',
+    localAsset: BUNDLED_PORTRAIT_ASSETS[2],
+  },
+  {
+    id: 'bundled-p-4',
+    title: 'Heavy Duty Cable Trays',
+    duration_seconds: 8,
+    orientation: 'PORTRAIT',
+    localAsset: BUNDLED_PORTRAIT_ASSETS[3],
+  },
+  {
+    id: 'bundled-p-5',
+    title: 'Electrical Enclosures',
+    duration_seconds: 8,
+    orientation: 'PORTRAIT',
+    localAsset: BUNDLED_PORTRAIT_ASSETS[4],
   },
 ];
 
@@ -62,21 +112,25 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
   metrics,
   onDismiss,
   screensavers: initialScreensavers,
+  isActive = true,
 }) => {
   const { isLandscape } = metrics;
   const orientationParam = isLandscape ? 'LANDSCAPE' : 'PORTRAIT';
   const defaultFallback = isLandscape ? DEFAULT_LANDSCAPE_SCREENSAVERS : DEFAULT_PORTRAIT_SCREENSAVERS;
 
-  // Filter initial screensavers matching current orientation and resolve offline disk URIs
+  // Filter initial screensavers strictly matching current orientation
   const initialMatching = initialScreensavers
-    ?.filter((s) => !s.orientation || s.orientation === orientationParam || s.orientation === 'BOTH')
+    ?.filter((s) => {
+      const ori = (s.orientation || '').toUpperCase();
+      return ori === orientationParam || ori === 'BOTH';
+    })
     .map((s) => ({
       ...s,
       image: mediaCacheService.resolveCachedImageUri(s.image) || s.image,
       image_url: mediaCacheService.resolveCachedImageUri(s.image_url) || s.image_url,
     }));
 
-  const [slides, setSlides] = useState<(KioskScreensaver | Partial<KioskScreensaver>)[]>(
+  const [slides, setSlides] = useState<(KioskScreensaver | (Partial<KioskScreensaver> & { localAsset?: any }))[]>(
     initialMatching && initialMatching.length > 0 ? initialMatching : defaultFallback
   );
   const [failedUris, setFailedUris] = useState<Record<string, boolean>>({});
@@ -93,24 +147,12 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
   const slidesRef = useRef(slides);
   slidesRef.current = slides;
 
-  // Seamless Entrance Fade (eliminates black screen blink when opening screensaver)
-  const entranceFade = useRef(new Animated.Value(0)).current;
-
   // Smooth Crossfade Opacity Animations between Slot 0 and Slot 1
   const opacity0 = useRef(new Animated.Value(1)).current;
   const opacity1 = useRef(new Animated.Value(0)).current;
 
   // Subtle Attention Pulse for bottom touch prompt lettering
   const pulseAnim = useRef(new Animated.Value(0.7)).current;
-
-  useEffect(() => {
-    Animated.timing(entranceFade, {
-      toValue: 1,
-      duration: 400,
-      easing: Easing.out(Easing.ease),
-      useNativeDriver: true,
-    }).start();
-  }, [entranceFade]);
 
   useEffect(() => {
     const pulse = Animated.loop(
@@ -131,25 +173,26 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
     return () => pulse.stop();
   }, [pulseAnim]);
 
-  // Preload all image assets into disk cache immediately
+  // Preload all remote image assets into local disk cache immediately
   useEffect(() => {
     slides.forEach((s) => {
       const uri = s.image_url || s.image;
-      if (uri) {
-        Image.prefetch(uri).catch(() => {});
+      if (uri && typeof uri === 'string' && uri.startsWith('http')) {
+        mediaCacheService.cacheImage(uri).catch(() => {});
       }
     });
   }, [slides]);
 
-  // Synchronize matching slides from props or disk cache (NO blocking network fetch on open)
+  // Synchronize matching slides from props or disk cache without delay, and seamlessly update on sync
   useEffect(() => {
     let isMounted = true;
     const targetOri = isLandscape ? 'LANDSCAPE' : 'PORTRAIT';
 
-    if (initialScreensavers && initialScreensavers.length > 0) {
-      const matching = initialScreensavers.filter(
-        (s) => !s.orientation || s.orientation === targetOri || s.orientation === 'BOTH'
-      );
+    const updateSlidesFromList = (items: KioskScreensaver[]) => {
+      const matching = items.filter((s) => {
+        const ori = (s.orientation || '').toUpperCase();
+        return ori === targetOri || ori === 'BOTH';
+      });
       if (matching.length > 0) {
         const resolved = matching.map((s) => ({
           ...s,
@@ -157,49 +200,103 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
           image_url: mediaCacheService.resolveCachedImageUri(s.image_url) || s.image_url,
         }));
         setSlides(resolved);
+        slidesRef.current = resolved;
+        // Keep current slide index in bounds without jarring jump back to 0
+        setSlideIdx0((prev) => prev % resolved.length);
+        setSlideIdx1((prev) =>
+          resolved.length > 1 ? (prev % resolved.length === 0 ? 1 : prev % resolved.length) : 0
+        );
+      } else {
+        const fallback = isLandscape ? DEFAULT_LANDSCAPE_SCREENSAVERS : DEFAULT_PORTRAIT_SCREENSAVERS;
+        setSlides(fallback);
+        slidesRef.current = fallback;
         setSlideIdx0(0);
-        setSlideIdx1(matching.length > 1 ? 1 : 0);
-        return;
+        setSlideIdx1(fallback.length > 1 ? 1 : 0);
       }
+    };
+
+    if (initialScreensavers && initialScreensavers.length > 0) {
+      updateSlidesFromList(initialScreensavers);
+    } else {
+      // If initialScreensavers is empty or not passed, load cached screensavers from disk immediately
+      getCachedScreensavers(targetOri).then(async (cached) => {
+        if (isMounted && cached && cached.length > 0) {
+          updateSlidesFromList(cached);
+        } else {
+          // No screensavers in cache! Actively download real screensavers from backend
+          try {
+            const fetched = await fetchScreensavers(targetOri);
+            if (isMounted && fetched && fetched.length > 0) {
+              updateSlidesFromList(fetched);
+            }
+          } catch (e) {
+            console.warn('[AttractLoop] Direct fetch notice:', e);
+          }
+        }
+      });
     }
 
-    // If initialScreensavers is empty or not passed, load cached screensavers from disk immediately
-    getCachedScreensavers(targetOri).then((cached) => {
-      if (isMounted && cached && cached.length > 0) {
-        const resolved = cached.map((s) => ({
-          ...s,
-          image: mediaCacheService.resolveCachedImageUri(s.image) || s.image,
-          image_url: mediaCacheService.resolveCachedImageUri(s.image_url) || s.image_url,
-        }));
-        setSlides(resolved);
-        setSlideIdx0(0);
-        setSlideIdx1(cached.length > 1 ? 1 : 0);
-      }
+    // Subscribe to content sync events so 3-hour sync and force sync update screensavers automatically
+    const unsubscribeSync = syncService.onContentSynced(() => {
+      getCachedScreensavers(targetOri).then((cached) => {
+        if (isMounted && cached && cached.length > 0) {
+          updateSlidesFromList(cached);
+        }
+      });
     });
 
     return () => {
       isMounted = false;
+      unsubscribeSync();
     };
   }, [initialScreensavers, isLandscape]);
 
-  // Resolve a valid image URL for a given slide index with safety fallbacks
-  const getUriForIndex = useCallback(
-    (idx: number): string => {
+  // Resolve a safe, guaranteed-to-render image source for a given slide index
+  const getSourceForIndex = useCallback(
+    (idx: number): any => {
       const slideList = slidesRef.current;
+      const bundledList = isLandscape ? BUNDLED_LANDSCAPE_ASSETS : BUNDLED_PORTRAIT_ASSETS;
+      const fallbackSource = bundledList[((idx % bundledList.length) + bundledList.length) % bundledList.length];
+
       if (!slideList || slideList.length === 0) {
-        return defaultFallback[0].image_url!;
+        return fallbackSource;
       }
+
       const safeIdx = ((idx % slideList.length) + slideList.length) % slideList.length;
-      const slide = slideList[safeIdx];
-      const raw = slide?.image_url || slide?.image;
-      if (raw) {
-        const resolved = mediaCacheService.resolveCachedImageUri(raw);
-        if (resolved) return resolved;
+      const slide = slideList[safeIdx] as any;
+      if (!slide) return fallbackSource;
+
+      // If slide is a bundled localAsset
+      if (slide.localAsset) {
+        return slide.localAsset;
+      }
+
+      const raw = slide.image_url || slide.image;
+      if (typeof raw === 'number') {
         return raw;
       }
-      return defaultFallback[safeIdx % defaultFallback.length].image_url!;
+
+      if (raw && typeof raw === 'string') {
+        if (failedUris[raw]) {
+          return fallbackSource;
+        }
+
+        const resolved = mediaCacheService.resolveCachedImageUri(raw);
+        if (resolved && (resolved.startsWith('file://') || resolved.startsWith('data:'))) {
+          return { uri: resolved };
+        }
+
+        if (resolved && typeof resolved === 'string') {
+          if (failedUris[resolved]) {
+            return fallbackSource;
+          }
+          return { uri: resolved };
+        }
+      }
+
+      return fallbackSource;
     },
-    [defaultFallback]
+    [isLandscape, failedUris]
   );
 
   // Smooth Crossfade Transition (zero black gap, fully fit to screen, no overflow, no contain)
@@ -263,7 +360,7 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
   // Slideshow auto-advance timer:
   // Automatically triggers transition based on current active slide's duration_seconds (default 8-10s)
   useEffect(() => {
-    if (slides.length <= 1) return;
+    if (!isActive || slides.length <= 1) return;
 
     const currentSlideIndex = activeSlot === 0 ? slideIdx0 : slideIdx1;
     const currentSlide = slides[currentSlideIndex % slides.length];
@@ -274,21 +371,30 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
     }, displayDurationMs);
 
     return () => clearTimeout(timer);
-  }, [activeSlot, slideIdx0, slideIdx1, slides, triggerSlideTransition]);
+  }, [isActive, activeSlot, slideIdx0, slideIdx1, slides, triggerSlideTransition]);
 
   // Dismiss screensaver if hardware Back button is pressed on remote / device
   useEffect(() => {
+    if (!isActive) return;
     const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
       onDismiss();
       return true; // handled
     });
     return () => backSub.remove();
-  }, [onDismiss]);
+  }, [isActive, onDismiss]);
 
-  const uri0 = getUriForIndex(slideIdx0);
-  const uri1 = getUriForIndex(slideIdx1);
+  const source0 = getSourceForIndex(slideIdx0);
+  const source1 = getSourceForIndex(slideIdx1);
 
-  // Fully fit to screen with resizeMode="stretch" (no overflow, no contain/bars)
+  const handleImageError = useCallback((source: any, slot: number) => {
+    const rawUri = typeof source === 'object' && source?.uri ? source.uri : null;
+    console.warn(`[AttractLoop] Notice loading slide in slot ${slot}, falling back to offline asset:`, rawUri || source);
+    if (rawUri) {
+      setFailedUris((prev) => ({ ...prev, [rawUri]: true }));
+    }
+  }, []);
+
+  // Fully fit and totally stretch to screen with resizeMode="stretch" (zero overflow, zero black gap, edge-to-edge)
   const renderSlot0 = () => (
     <Animated.View
       key="buffer-slot-0"
@@ -303,13 +409,11 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
       pointerEvents="none"
     >
       <Image
-        source={{ uri: uri0 }}
+        source={source0}
         style={styles.fullscreenImage}
         resizeMode="stretch"
         fadeDuration={0}
-        onError={() => {
-          console.warn('[AttractLoop] Slide notice loading uri0:', uri0);
-        }}
+        onError={() => handleImageError(source0, 0)}
       />
     </Animated.View>
   );
@@ -328,26 +432,39 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
       pointerEvents="none"
     >
       <Image
-        source={{ uri: uri1 }}
+        source={source1}
         style={styles.fullscreenImage}
         resizeMode="stretch"
         fadeDuration={0}
-        onError={() => {
-          console.warn('[AttractLoop] Slide notice loading uri1:', uri1);
-        }}
+        onError={() => handleImageError(source1, 1)}
       />
     </Animated.View>
   );
 
+  // When inactive: keep slot 0 mounted and pre-decoded in GPU memory at opacity 0
+  // so the screensaver can appear instantaneously with zero black flash or back-screen latency
+  if (!isActive) {
+    return (
+      <View
+        style={[
+          styles.touchArea,
+          {
+            opacity: 0,
+            zIndex: -1,
+            elevation: -1,
+          },
+        ]}
+        pointerEvents="none"
+      >
+        <View style={styles.imageWrapper}>
+          {renderSlot0()}
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <Modal
-      visible={true}
-      transparent={true}
-      animationType="none"
-      statusBarTranslucent={true}
-      hardwareAccelerated={true}
-      onRequestClose={onDismiss}
-    >
+    <View style={styles.touchArea} pointerEvents="auto">
       <TouchableOpacity
         activeOpacity={1}
         onPress={onDismiss}
@@ -357,7 +474,7 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
         accessible={true}
         accessibilityLabel="Touch screen to explore"
       >
-        <Animated.View style={[styles.fullContainer, { opacity: entranceFade }]}>
+        <View style={styles.fullContainer}>
           <View style={styles.imageWrapper}>
             {topSlot === 1 ? (
               <>
@@ -391,16 +508,17 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
               </Text>
             </Animated.View>
           </View>
-        </Animated.View>
+        </View>
       </TouchableOpacity>
-    </Modal>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   touchArea: {
     ...StyleSheet.absoluteFill,
-    zIndex: 9999,
+    zIndex: 99999,
+    elevation: 99999,
   },
   fullContainer: {
     ...StyleSheet.absoluteFill,
@@ -427,7 +545,7 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 10000,
+    zIndex: 100000,
   },
   floatingPromptRow: {
     flexDirection: 'row',

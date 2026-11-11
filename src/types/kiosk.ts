@@ -177,5 +177,6 @@ export interface KioskScreensaver {
   caption?: string;
   description?: string;
   is_active: boolean;
+  localAsset?: any;
 }
 

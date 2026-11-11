@@ -35,8 +35,10 @@ import { KioskBackButton } from './KioskBackButton';
 import { MediaModal } from './MediaModal';
 import { KioskScrollContainer } from './KioskScrollContainer';
 import { ExcelLogoSvg, SinceLogoSvg } from './SvgLogos';
+import { KioskGlobalSearchBar } from './KioskGlobalSearchBar';
 import { useInactivityTimer } from './InactivityTracker';
 import { useAppVersion } from '../hooks/useAppVersion';
+import { syncService } from '../services/syncService';
 import { getColorCombo } from '../constants/colorCombos';
 import { kioskColors, kioskIcons, kioskRadii, kioskShadows } from '../theme/kioskTheme';
 import {
@@ -179,6 +181,24 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
   const { resetTimer } = useInactivityTimer();
   const appVersion = useAppVersion();
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  const handleForceSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setSyncMessage('Syncing...');
+    try {
+      await syncService.performFullContentSync();
+      setSyncMessage('Synced!');
+      setTimeout(() => setSyncMessage(null), 3000);
+    } catch (err) {
+      setSyncMessage('Sync error');
+      setTimeout(() => setSyncMessage(null), 3000);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const catHorizontalPadding = scaleSpacing(screenWidth >= 1200 ? 18 : 14);
 
@@ -354,14 +374,7 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
 
     const query = searchQuery.trim().toLowerCase();
     if (query) {
-      return (
-        p.name.toLowerCase().includes(query) ||
-        
-        (p.subtitle && p.subtitle.toLowerCase().includes(query)) ||
-        (p.description && p.description.toLowerCase().includes(query)) ||
-        (p.subCategoryName && p.subCategoryName.toLowerCase().includes(query)) ||
-        (p.categoryName && p.categoryName.toLowerCase().includes(query))
-      );
+      return p.name.toLowerCase().includes(query);
     }
 
     const rawTarget = activeCategory || selectedCategory || 'all';
@@ -438,14 +451,9 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
           style={styles.topHeader}
         >
           <View style={styles.logoSection}>
-            <SinceLogoSvg
-              width={scaleSpacing(38)}
-              height={scaleSpacing(36)}
-              style={{ marginRight: scaleSpacing(10) }}
-            />
             <ExcelLogoSvg
-              width={scaleSpacing(142)}
-              height={scaleSpacing(38)}
+              width={scaleSpacing(152)}
+              height={scaleSpacing(40)}
             />
           </View>
 
@@ -459,25 +467,24 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
               }}
               style={styles.homeBtn}
             >
-              <Home size={16} color="#FFFFFF" strokeWidth={kioskIcons.strokeWidth} />
+              <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
             </AnimatedButton>
 
-            {/* Standardized Search Bar */}
-            <View style={styles.searchContainer}>
-              <Search size={scaleFont(14)} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-              <TextInput
-                value={searchQuery}
-                onChangeText={onSearchChange}
-                placeholder="Search products..."
-                placeholderTextColor={kioskColors.textLightMuted}
-                style={[styles.searchInput, { fontSize: scaleFont(13) }]}
-              />
-              {searchQuery ? (
-                <TouchableOpacity onPress={() => onSearchChange('')} style={styles.clearBtn}>
-                  <X size={scaleFont(13)} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-                </TouchableOpacity>
-              ) : null}
-            </View>
+            {/* Standardized Global Search Bar */}
+            <KioskGlobalSearchBar
+              products={products}
+              searchQuery={searchQuery}
+              onSearchChange={onSearchChange}
+              onSelectProduct={(p) => {
+                if (onOpenFullDetail) {
+                  onOpenFullDetail(p);
+                } else if (onSelectProduct) {
+                  onSelectProduct(p);
+                }
+              }}
+              metrics={metrics}
+              isLandscape={true}
+            />
 
             {/* Standardized Whiteboard Action Pill */}
             <AnimatedButton
@@ -821,11 +828,6 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                       {activeCategoryObj?.name || 'All Products'}
                     </Text>
                   )}
-                  <View style={styles.productCountPill}>
-                    <Text style={[styles.productCountPillText, { fontSize: scaleFont(is4K ? 12 : 10.5) }]} {...crispTextProps}>
-                      {filteredProducts.length} {filteredProducts.length === 1 ? 'Product' : 'Products'}
-                    </Text>
-                  </View>
                 </View>
               </View>
 
@@ -859,16 +861,6 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                       </TouchableOpacity>
                       {activeCategoryObj.subcategories!.map((sc) => {
                         const isSelected = activeSubCategory === sc.id;
-                        const scCount = products.filter((p) => {
-                          const target = (sc.id || sc.code || sc.name).toLowerCase();
-                          return (
-                            p.subCategory?.toLowerCase() === target ||
-                            p.subCategoryId?.toLowerCase() === target ||
-                            p.subCategoryCode?.toLowerCase() === target ||
-                            (p.subCategoryName && p.subCategoryName.toLowerCase() === target) ||
-                            (p.subCategoryName && sc.name && p.subCategoryName.toLowerCase().includes(sc.name.toLowerCase()))
-                          );
-                        }).length;
                         return (
                           <TouchableOpacity
                             key={sc.id}
@@ -887,7 +879,7 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                               ]}
                               {...crispTextProps}
                             >
-                              {sc.name} ({scCount})
+                              {sc.name}
                             </Text>
                           </TouchableOpacity>
                         );
@@ -1025,28 +1017,26 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
 
         {/* BOTTOM FOOTER */}
         <View style={styles.bottomFooter}>
-          <TouchableOpacity style={styles.languageBtn} activeOpacity={0.8}>
-            <Globe size={scaleFont(13)} color={kioskColors.textSecondary} strokeWidth={kioskIcons.strokeWidth} />
-            <Text style={[styles.languageBtnText, { fontSize: scaleFont(12) }]} {...crispTextProps}>English</Text>
-            <ChevronDown size={scaleFont(11)} color={kioskColors.textSecondary} strokeWidth={kioskIcons.strokeWidth} />
-          </TouchableOpacity>
+          <View style={{ flex: 1 }} />
 
-          {/* Right side of screen: Live Clock + App Version */}
+          {/* Right side of screen: Date + App Version */}
           <View style={styles.footerRightRow}>
             <View style={styles.clockSection}>
-              <Text style={[styles.clockTime, { fontSize: scaleFont(13) }]} {...crispTextProps}>{currentTime}</Text>
-              <View style={styles.clockDivider} />
               <Text style={[styles.clockDate, { fontSize: scaleFont(12.5) }]} {...crispTextProps}>{currentDate}</Text>
             </View>
 
             <View style={styles.clockDivider} />
 
-            {/* App Version on the Right Side of Screen */}
-            <View style={styles.footerVersionContainer}>
+            {/* App Version / Force Sync on the Right Side of Screen */}
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={handleForceSync}
+              style={styles.footerVersionContainer}
+            >
               <Text style={[styles.footerVersionText, { fontSize: scaleFont(11.5) }]} {...crispTextProps}>
-                {appVersion.startsWith('v') ? appVersion : `v${appVersion}`}
+                {syncMessage || (appVersion.startsWith('v') ? appVersion : `v${appVersion}`)}
               </Text>
-            </View>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -1291,8 +1281,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     height: 52,
-    overflow: 'hidden',
-    zIndex: 10,
+    zIndex: 1000,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.18)',
     shadowColor: '#000',
@@ -1320,15 +1309,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   homeBtn: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: kioskRadii.md,
-    backgroundColor: kioskColors.accentBlue,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: kioskColors.accentBlue,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.15,
     shadowRadius: 3,
     elevation: 3,
   },

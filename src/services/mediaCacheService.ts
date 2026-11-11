@@ -53,6 +53,8 @@ function getFilenameForUrl(url: string): string {
 }
 
 class MediaCacheService {
+  private diskFilenamesSet = new Set<string>();
+
   /**
    * Initializes the media cache directory and loads persisted cache mapping into memory.
    */
@@ -65,6 +67,11 @@ class MediaCacheService {
         const dirInfo = await FileSystem.getInfoAsync(dir);
         if (!dirInfo.exists) {
           await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+        } else {
+          try {
+            const files = await FileSystem.readDirectoryAsync(dir);
+            files.forEach((f) => this.diskFilenamesSet.add(f));
+          } catch {}
         }
 
         // Pre-seed offline 3D model (copper bonded earth rod) into persistent disk storage
@@ -78,6 +85,7 @@ class MediaCacheService {
               { encoding: FileSystem.EncodingType.Base64 }
             );
           }
+          this.diskFilenamesSet.add('copper-bonded-earth-rod_JPxKz56.glb');
         } catch (e) {}
 
         const s3ModelUrl = 'https://s3.ap-south-1.amazonaws.com/excelearthing-437377029279-ap-south-1-an/media/media_assets/copper-bonded-earth-rod_JPxKz56.glb';
@@ -110,6 +118,27 @@ class MediaCacheService {
     const cached = memoryCacheMap[url];
     if (cached) {
       return cached;
+    }
+
+    // Check alternate protocol (http vs https)
+    const altUrl = url.startsWith('https://')
+      ? url.replace('https://', 'http://')
+      : url.startsWith('http://')
+      ? url.replace('http://', 'https://')
+      : null;
+    if (altUrl && memoryCacheMap[altUrl]) {
+      return memoryCacheMap[altUrl];
+    }
+
+    // Check by deterministic safe filename on local disk
+    const dir = getMediaDirectory();
+    if (dir) {
+      const filename = getFilenameForUrl(url);
+      if (this.diskFilenamesSet.has(filename)) {
+        const localPath = `${dir}${filename}`;
+        memoryCacheMap[url] = localPath;
+        return localPath;
+      }
     }
 
     return url;
@@ -147,6 +176,7 @@ class MediaCacheService {
       // Check if file is already on disk (e.g. from previous app run)
       const checkInfo = await FileSystem.getInfoAsync(targetFileUri);
       if (checkInfo.exists && (checkInfo as any).size > 0) {
+        this.diskFilenamesSet.add(filename);
         memoryCacheMap[url] = targetFileUri;
         this.saveCacheMapDebounced();
         return targetFileUri;
@@ -155,6 +185,7 @@ class MediaCacheService {
       // Download from remote server to local persistent storage
       const downloadRes = await FileSystem.downloadAsync(url, targetFileUri);
       if (downloadRes && downloadRes.status === 200) {
+        this.diskFilenamesSet.add(filename);
         memoryCacheMap[url] = targetFileUri;
         this.saveCacheMapDebounced();
         return targetFileUri;

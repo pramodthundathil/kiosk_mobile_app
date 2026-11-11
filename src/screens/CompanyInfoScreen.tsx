@@ -19,27 +19,35 @@ import {
   Mail,
   Cpu,
   Edit3,
+  Search,
+  Home,
 } from 'lucide-react-native';
 import { kioskColors, kioskIcons, kioskRadii } from '../theme/kioskTheme';
-import { KioskResponsiveMetrics } from '../types/kiosk';
+import { KioskResponsiveMetrics, KioskProduct } from '../types/kiosk';
 import { KioskBackButton } from '../components/KioskBackButton';
 import { WhiteboardModal } from '../components/WhiteboardModal';
 import { KioskScrollContainer } from '../components/KioskScrollContainer';
 import { ExcelLogoSvg, SinceLogoSvg } from '../components/SvgLogos';
+import { KioskGlobalSearchBar } from '../components/KioskGlobalSearchBar';
 import { useAppVersion } from '../hooks/useAppVersion';
 
 interface CompanyInfoScreenProps {
   metrics: KioskResponsiveMetrics;
   onBack: () => void;
+  allProducts?: KioskProduct[];
+  onSelectProduct?: (product: KioskProduct) => void;
 }
 
 export const CompanyInfoScreen: React.FC<CompanyInfoScreenProps> = ({
   metrics,
   onBack,
+  allProducts,
+  onSelectProduct,
 }) => {
-  const { isLandscape, scaleFont, scaleSpacing, crispTextProps } = metrics;
+  const { width: screenWidth, isLandscape, scaleFont, scaleSpacing, crispTextProps } = metrics;
   const appVersion = useAppVersion();
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   return (
     <View style={styles.rootContainer}>
@@ -63,30 +71,73 @@ export const CompanyInfoScreen: React.FC<CompanyInfoScreenProps> = ({
           style={[styles.portraitHeaderBg, { minHeight: scaleSpacing(110) }]}
         >
           <View style={styles.portraitHeaderTopRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(8) }}>
-              <SinceLogoSvg
-                width={scaleSpacing(34)}
-                height={scaleSpacing(32)}
-              />
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <ExcelLogoSvg
-                width={scaleSpacing(175)}
-                height={scaleSpacing(48)}
+                width={scaleSpacing(screenWidth < 500 ? 125 : 185)}
+                height={scaleSpacing(screenWidth < 500 ? 34 : 50)}
               />
             </View>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => setIsWhiteboardOpen(true)}
-              style={styles.portraitHeaderWhiteboardBtn}
-            >
-              <Edit3 size={scaleFont(14)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
-              <Text style={[styles.portraitHeaderWhiteboardBtnText, { fontSize: scaleFont(12) }]}>Whiteboard</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(8) }}>
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={onBack}
+                style={styles.homeBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setIsSearchOpen((prev) => !prev)}
+                style={styles.portraitHeaderPillBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Search size={scaleFont(14)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
+                <Text style={[styles.portraitHeaderPillBtnText, { fontSize: scaleFont(12) }]}>Search</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setIsWhiteboardOpen(true)}
+                style={styles.portraitHeaderWhiteboardBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Edit3 size={scaleFont(14)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
+                <Text style={[styles.portraitHeaderWhiteboardBtnText, { fontSize: scaleFont(12) }]}>Whiteboard</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </LinearGradient>
       )}
 
+      {/* Expandable Search Input in Portrait */}
+      {!isLandscape && isSearchOpen && (
+        <View style={styles.portraitSearchBarWrapper}>
+          <KioskGlobalSearchBar
+            products={allProducts || []}
+            onSelectProduct={(p) => {
+              if (onSelectProduct) onSelectProduct(p);
+            }}
+            metrics={metrics}
+            isLandscape={false}
+            autoFocus={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+          />
+        </View>
+      )}
+
       {/* Top Page Header Bar */}
       <View style={styles.headerBar}>
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={onBack}
+          style={styles.homeBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+        </TouchableOpacity>
+
         <KioskBackButton onPress={onBack} label="Back to Catalog" />
 
         <View style={styles.headerTitleBox}>
@@ -100,6 +151,21 @@ export const CompanyInfoScreen: React.FC<CompanyInfoScreenProps> = ({
             Excel Earthings Private Limited
           </Text>
         </View>
+
+        {/* Global Search Bar in Landscape */}
+        {isLandscape && (
+          <View style={{ marginRight: scaleSpacing(12), zIndex: 1000 }}>
+            <KioskGlobalSearchBar
+              products={allProducts || []}
+              onSelectProduct={(p) => {
+                if (onSelectProduct) onSelectProduct(p);
+              }}
+              metrics={metrics}
+              isLandscape={true}
+              dropdownWidth={320}
+            />
+          </View>
+        )}
 
         <View style={styles.isoBadge}>
           <ShieldCheck size={13} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
@@ -275,6 +341,21 @@ const styles = StyleSheet.create({
     height: '100%',
     resizeMode: 'cover',
   },
+  homeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: kioskRadii.md,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
   portraitHeaderTopRow: {
     width: '100%',
     flexDirection: 'row',
@@ -335,7 +416,35 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 3,
     elevation: 3,
-    zIndex: 10,
+    zIndex: 1000,
+  },
+  portraitHeaderPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    height: 38,
+    borderRadius: kioskRadii.full,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  portraitHeaderPillBtnText: {
+    color: kioskColors.textPrimary,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  portraitSearchBarWrapper: {
+    width: '100%',
+    backgroundColor: '#0D60AE',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#CBD5E1',
+    zIndex: 1000,
   },
   headerTitleBox: {
     flex: 1,

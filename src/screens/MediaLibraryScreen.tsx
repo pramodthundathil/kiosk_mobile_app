@@ -22,11 +22,17 @@ import {
   ChevronRight,
   Play,
   Pause,
+  Home,
+  Search,
+  Edit3,
 } from 'lucide-react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { kioskColors } from '../theme/kioskTheme';
+import { kioskColors, kioskIcons, kioskRadii } from '../theme/kioskTheme';
 import { KioskResponsiveMetrics, MediaLibraryAsset, MediaLibraryCategory, KioskProduct } from '../types/kiosk';
 import { KioskBackButton } from '../components/KioskBackButton';
+import { ExcelLogoSvg } from '../components/SvgLogos';
+import { WhiteboardModal } from '../components/WhiteboardModal';
 import { ThreeDModelViewer } from '../components/ThreeDModelViewer';
 import { InAppPdfViewer } from '../components/InAppPdfViewer';
 import {
@@ -38,12 +44,14 @@ import {
 } from '../services/api';
 import { syncService } from '../services/syncService';
 import { analyticsService } from '../services/analyticsService';
+import { KioskGlobalSearchBar } from '../components/KioskGlobalSearchBar';
 
 interface MediaLibraryScreenProps {
   metrics: KioskResponsiveMetrics;
   onBack: () => void;
   onOpenProductDetail?: (productId: string) => void;
   allProducts?: KioskProduct[];
+  onSelectProduct?: (product: KioskProduct) => void;
 }
 
 // Only Images and Brochures (3D disabled across kiosk screens)
@@ -59,6 +67,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   onBack,
   onOpenProductDetail,
   allProducts,
+  onSelectProduct,
 }) => {
   const { width: screenWidth, isLandscape, scaleFont, scaleSpacing, is4K } = metrics;
 
@@ -75,6 +84,29 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   const [isLoadingInitial, setIsLoadingInitial] = useState<boolean>(true);
   const [isFetchingMore, setIsFetchingMore] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  // Search, Whiteboard, & Date states
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [isWhiteboardOpen, setIsWhiteboardOpen] = useState<boolean>(false);
+  const [currentDate, setCurrentDate] = useState<string>('');
+
+  useEffect(() => {
+    const updateDate = () => {
+      const now = new Date();
+      setCurrentDate(
+        now.toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      );
+    };
+    updateDate();
+    const interval = setInterval(updateDate, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Viewer / Slideshow states
   const [viewerItem, setViewerItem] = useState<MediaLibraryAsset | null>(null);
@@ -413,15 +445,172 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* ── TOP HEADER BAR ── */}
-      <View style={[styles.headerBar, { paddingHorizontal: scaleSpacing(20), paddingVertical: scaleSpacing(12) }]}>
-        <View style={styles.headerLeft}>
-          <KioskBackButton onPress={onBack} label="Back" />
-          <View style={styles.titleWrapper}>
-            <Text style={[styles.headerTitle, { fontSize: scaleFont(19) }]}>Media Library</Text>
+      {/* ── TOP HEADER (MATCHING STANDARD APP DESIGN) ── */}
+      {isLandscape ? (
+        <>
+          {/* LANDSCAPE TOP HEADER WITH GRADIENT BLUE BACKGROUND */}
+          <LinearGradient
+            colors={['#0A4482', '#0D60AE', '#217FD9']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0.8 }}
+            style={styles.landscapeTopHeader}
+          >
+            <View style={styles.logoSection}>
+              <ExcelLogoSvg
+                width={scaleSpacing(152)}
+                height={scaleSpacing(40)}
+              />
+            </View>
+
+            <View style={styles.headerRight}>
+              {/* Home Button */}
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={onBack}
+                style={styles.homeBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+              </TouchableOpacity>
+
+              {/* Standardized Global Search Bar */}
+              <KioskGlobalSearchBar
+                products={allProducts || []}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onSelectProduct={(p) => {
+                  if (onSelectProduct) {
+                    onSelectProduct(p);
+                  } else if (onOpenProductDetail) {
+                    onOpenProductDetail(p.id);
+                  }
+                }}
+                metrics={metrics}
+                isLandscape={true}
+                dropdownWidth={330}
+              />
+
+              {/* Standardized Whiteboard Action Pill */}
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => setIsWhiteboardOpen(true)}
+                style={styles.landscapeWhiteboardBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Edit3 size={scaleFont(14)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
+                <Text style={[styles.landscapeWhiteboardBtnText, { fontSize: scaleFont(13) }]}>
+                  Whiteboard
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </LinearGradient>
+
+          {/* LANDSCAPE SUB-HEADER */}
+          <View style={styles.productSubHeader}>
+            <KioskBackButton onPress={onBack} label="Back to Catalog" />
+            <View style={styles.subHeaderDivider} />
+            <Text numberOfLines={1} style={[styles.productSubHeaderTitle, { fontSize: scaleFont(15) }]}>
+              Media Library
+            </Text>
           </View>
-        </View>
-      </View>
+        </>
+      ) : (
+        <>
+          {/* PORTRAIT EXPANDED TOP HEADER WITH GRADIENT BLUE BACKGROUND */}
+          <LinearGradient
+            colors={['#0A4482', '#0D60AE', '#217FD9']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0.85 }}
+            style={[styles.portraitExpandedHeaderBg, { minHeight: scaleSpacing(110) }]}
+          >
+            <View style={styles.portraitHeaderTopRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
+                <ExcelLogoSvg
+                  width={scaleSpacing(screenWidth < 500 ? 125 : 185)}
+                  height={scaleSpacing(screenWidth < 500 ? 34 : 50)}
+                />
+              </View>
+
+              <View style={[styles.portraitHeaderActionsRow, { gap: scaleSpacing(screenWidth < 500 ? 6 : 10) }]}>
+                {/* Home Button (Icon only matching landscape) */}
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onPress={onBack}
+                  style={styles.homeBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+                </TouchableOpacity>
+
+                {/* Standardized Search Button */}
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setIsSearchOpen((prev) => !prev)}
+                  style={[
+                    styles.portraitHeaderPillBtn,
+                    {
+                      paddingHorizontal: scaleSpacing(screenWidth < 500 ? 9 : 14),
+                      height: scaleSpacing(screenWidth < 500 ? 34 : 38),
+                    },
+                  ]}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Search size={scaleFont(screenWidth < 500 ? 13 : 14)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
+                  <Text style={[styles.portraitHeaderPillBtnText, { fontSize: scaleFont(screenWidth < 500 ? 11.5 : 12) }]}>Search</Text>
+                </TouchableOpacity>
+
+                {/* Standardized Whiteboard Button */}
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setIsWhiteboardOpen(true)}
+                  style={[
+                    styles.portraitHeaderPillBtn,
+                    {
+                      paddingHorizontal: scaleSpacing(screenWidth < 500 ? 9 : 14),
+                      height: scaleSpacing(screenWidth < 500 ? 34 : 38),
+                    },
+                  ]}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Edit3 size={scaleFont(screenWidth < 500 ? 13 : 14)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
+                  <Text style={[styles.portraitHeaderPillBtnText, { fontSize: scaleFont(screenWidth < 500 ? 11.5 : 12) }]}>Whiteboard</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </LinearGradient>
+
+          {/* Search Input Bar (when active) */}
+          {(isSearchOpen || searchQuery.length > 0) && (
+            <View style={styles.portraitSearchBarWrapper}>
+              <KioskGlobalSearchBar
+                products={allProducts || []}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onSelectProduct={(p) => {
+                  if (onSelectProduct) {
+                    onSelectProduct(p);
+                  } else if (onOpenProductDetail) {
+                    onOpenProductDetail(p.id);
+                  }
+                }}
+                metrics={metrics}
+                isLandscape={false}
+                autoFocus={isSearchOpen}
+                onClose={() => setIsSearchOpen(false)}
+              />
+            </View>
+          )}
+
+          {/* PORTRAIT SUB-HEADER */}
+          <View style={styles.productSubHeader}>
+            <KioskBackButton onPress={onBack} label="Back to Catalog" />
+            <View style={styles.subHeaderDivider} />
+            <Text numberOfLines={1} style={[styles.productSubHeaderTitle, { fontSize: scaleFont(15) }]}>
+              Media Library
+            </Text>
+          </View>
+        </>
+      )}
 
       {/* ── CATEGORY FILTER TABS (Only Images, 3D Images, Brochures) ── */}
       <View style={[styles.categoriesBar, { paddingHorizontal: scaleSpacing(20), paddingVertical: scaleSpacing(10) }]}>
@@ -459,24 +648,6 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
                   >
                     {cat.name}
                   </Text>
-                  {cat.count > 0 && (
-                    <View
-                      style={[
-                        styles.categoryCountBadge,
-                        isActive && styles.categoryCountBadgeActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.categoryCountText,
-                          isActive && styles.categoryCountTextActive,
-                          { fontSize: scaleFont(11) },
-                        ]}
-                      >
-                        {cat.count}
-                      </Text>
-                    </View>
-                  )}
                 </TouchableOpacity>
               );
             })}
@@ -732,6 +903,32 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
           </SafeAreaView>
         </Modal>
       )}
+
+      {/* ── LANDSCAPE BOTTOM FOOTER (MATCHING LandscapeKioskLayout) ── */}
+      {isLandscape && (
+        <View style={styles.landscapeBottomFooter}>
+          <View style={{ flex: 1 }} />
+          <View style={styles.footerRightRow}>
+            <View style={styles.clockSection}>
+              <Text style={[styles.clockDate, { fontSize: scaleFont(12.5) }]}>
+                {currentDate}
+              </Text>
+            </View>
+            <View style={styles.clockDivider} />
+            <View style={styles.footerVersionContainer}>
+              <Text style={[styles.footerVersionText, { fontSize: scaleFont(11.5) }]}>
+                v1.0.0
+              </Text>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* ── INTERACTIVE DIGITAL WHITEBOARD MODAL ── */}
+      <WhiteboardModal
+        visible={isWhiteboardOpen}
+        onClose={() => setIsWhiteboardOpen(false)}
+      />
     </View>
   );
 };
@@ -741,6 +938,187 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8FAFC',
   },
+  // ── LANDSCAPE HEADER STYLES (MATCHING LandscapeKioskLayout) ──
+  landscapeTopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    height: 52,
+    zIndex: 1000,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  logoSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  homeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: kioskRadii.md,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  landscapeWhiteboardBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 13,
+    height: 36,
+    borderRadius: kioskRadii.md,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  landscapeWhiteboardBtnText: {
+    color: kioskColors.textPrimary,
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
+
+  // ── PORTRAIT HEADER STYLES (MATCHING PortraitKioskLayout) ──
+  portraitExpandedHeaderBg: {
+    width: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  portraitHeaderTopRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 24,
+    paddingBottom: 16,
+  },
+  portraitHeaderActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  portraitHeaderPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: kioskRadii.full,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  portraitHeaderPillBtnText: {
+    color: kioskColors.textPrimary,
+    fontWeight: '700',
+  },
+  portraitSearchBarWrapper: {
+    width: '100%',
+    backgroundColor: '#0D60AE',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#CBD5E1',
+    zIndex: 1000,
+  },
+
+  // ── SUB-HEADER ──
+  productSubHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  subHeaderDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: '#CBD5E1',
+    marginHorizontal: 2,
+  },
+  productSubHeaderTitle: {
+    flex: 1,
+    fontWeight: '800',
+    color: kioskColors.textPrimary,
+    letterSpacing: -0.2,
+    includeFontPadding: false,
+  },
+
+  // ── LANDSCAPE BOTTOM FOOTER ──
+  landscapeBottomFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    height: 32,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    zIndex: 10,
+  },
+  footerRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  clockSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  clockDate: {
+    fontWeight: '600',
+    color: kioskColors.textSecondary,
+    letterSpacing: 0.2,
+  },
+  clockDivider: {
+    width: 1,
+    height: 14,
+    backgroundColor: '#CBD5E1',
+  },
+  footerVersionContainer: {
+    paddingHorizontal: 4,
+  },
+  footerVersionText: {
+    fontWeight: '600',
+    color: '#94A3B8',
+    letterSpacing: 0.3,
+  },
+
   headerBar: {
     backgroundColor: '#FFFFFF',
     flexDirection: 'row',
@@ -748,7 +1126,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
-    zIndex: 10,
+    zIndex: 1000,
   },
   headerLeft: {
     flexDirection: 'row',

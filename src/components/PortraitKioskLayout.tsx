@@ -21,6 +21,7 @@ import {
   Zap,
   Info,
   Edit3,
+  Home,
   Box,
   Video,
   Layers,
@@ -32,8 +33,10 @@ import { KioskBackButton } from './KioskBackButton';
 import { MediaModal } from './MediaModal';
 import { KioskScrollContainer } from './KioskScrollContainer';
 import { ExcelLogoSvg, SinceLogoSvg } from './SvgLogos';
+import { KioskGlobalSearchBar } from './KioskGlobalSearchBar';
 import { useInactivityTimer } from './InactivityTracker';
 import { useAppVersion } from '../hooks/useAppVersion';
+import { syncService } from '../services/syncService';
 import {
   KIOSK_COLOR_COMBOS,
   getColorCombo,
@@ -144,6 +147,24 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
   const appVersion = useAppVersion();
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  const handleForceSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setSyncMessage('Syncing...');
+    try {
+      await syncService.performFullContentSync();
+      setSyncMessage('Synced!');
+      setTimeout(() => setSyncMessage(null), 3000);
+    } catch (err) {
+      setSyncMessage('Sync error');
+      setTimeout(() => setSyncMessage(null), 3000);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   // Active sub-view in Portrait mode: null for Category Selection, catId for Category Products List
   const [activeCategory, setActiveCategory] = useState<string | null>(
@@ -300,14 +321,7 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
 
     const query = searchQuery.trim().toLowerCase();
     if (query) {
-      return (
-        p.name.toLowerCase().includes(query) ||
-        
-        (p.subtitle && p.subtitle.toLowerCase().includes(query)) ||
-        (p.description && p.description.toLowerCase().includes(query)) ||
-        (p.subCategoryName && p.subCategoryName.toLowerCase().includes(query)) ||
-        (p.categoryName && p.categoryName.toLowerCase().includes(query))
-      );
+      return p.name.toLowerCase().includes(query);
     }
 
     const rawTarget = activeCategory || selectedCategory || 'all';
@@ -391,18 +405,29 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
         style={[styles.expandedHeaderBg, { minHeight: scaleSpacing(110) }]}
       >
         <View style={styles.headerTopRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(6), flexShrink: 1 }}>
-            <SinceLogoSvg
-              width={scaleSpacing(screenWidth < 500 ? 26 : 34)}
-              height={scaleSpacing(screenWidth < 500 ? 24 : 32)}
-            />
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
             <ExcelLogoSvg
-              width={scaleSpacing(screenWidth < 500 ? 115 : 175)}
-              height={scaleSpacing(screenWidth < 500 ? 32 : 48)}
+              width={scaleSpacing(screenWidth < 500 ? 125 : 185)}
+              height={scaleSpacing(screenWidth < 500 ? 34 : 50)}
             />
           </View>
 
           <View style={[styles.headerActionsRow, { gap: scaleSpacing(screenWidth < 500 ? 6 : 10) }]}>
+            {/* Standardized Home Button (Icon Only matching Landscape) */}
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() => {
+                setActiveCategory(null);
+                setActiveSubCategory(null);
+                onSelectCategory('all');
+                onSearchChange('');
+              }}
+              style={styles.homeBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+            </TouchableOpacity>
+
             {/* Standardized Search Button */}
             <TouchableOpacity
               activeOpacity={0.85}
@@ -441,22 +466,22 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
       {/* Search Input Bar (when active) */}
       {(isSearchOpen || searchQuery.length > 0) && (
         <View style={styles.searchBarWrapper}>
-          <View style={styles.searchContainer}>
-            <Search size={14} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={onSearchChange}
-              placeholder="Search earthing products..."
-              placeholderTextColor={kioskColors.textLightMuted}
-              autoFocus={isSearchOpen}
-              style={styles.searchInput}
-            />
-            {searchQuery ? (
-              <TouchableOpacity onPress={() => onSearchChange('')} style={styles.clearBtn}>
-                <X size={14} color={kioskColors.textMuted} strokeWidth={kioskIcons.strokeWidth} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
+          <KioskGlobalSearchBar
+            products={products}
+            searchQuery={searchQuery}
+            onSearchChange={onSearchChange}
+            onSelectProduct={(p) => {
+              if (onSelectProduct) {
+                onSelectProduct(p);
+              } else {
+                setSelectedProductDetail(p);
+              }
+            }}
+            metrics={metrics}
+            isLandscape={false}
+            autoFocus={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+          />
         </View>
       )}
 
@@ -775,9 +800,6 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
                     {activeCategoryObj?.name || 'All Products'}
                   </Text>
                 )}
-                <View style={styles.productCountPill}>
-                  <Text style={[styles.productCountPillText, { fontSize: scaleFont(12) }]}>{filteredProducts.length}</Text>
-                </View>
               </View>
             </View>
 
@@ -810,16 +832,6 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
                     </TouchableOpacity>
                     {activeCategoryObj.subcategories!.map((sc) => {
                       const isSelected = activeSubCategory === sc.id;
-                      const scCount = products.filter((p) => {
-                        const target = (sc.id || sc.code || sc.name).toLowerCase();
-                        return (
-                          p.subCategory?.toLowerCase() === target ||
-                          p.subCategoryId?.toLowerCase() === target ||
-                          p.subCategoryCode?.toLowerCase() === target ||
-                          (p.subCategoryName && p.subCategoryName.toLowerCase() === target) ||
-                          (p.subCategoryName && sc.name && p.subCategoryName.toLowerCase().includes(sc.name.toLowerCase()))
-                        );
-                      }).length;
                       return (
                         <TouchableOpacity
                           key={sc.id}
@@ -837,7 +849,7 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
                               { fontSize: scaleFont(12) },
                             ]}
                           >
-                            {sc.name} ({scCount})
+                            {sc.name}
                           </Text>
                         </TouchableOpacity>
                       );
@@ -981,12 +993,16 @@ export const PortraitKioskLayout: React.FC<PortraitKioskLayoutProps> = ({
         )}
       </Animated.View>
 
-      {/* ── APP VERSION (SUBTLE LETTERING AT SIDE OF SCREEN) ── */}
-      <View style={styles.portraitVersionBar}>
+      {/* ── APP VERSION / FORCE SYNC (SUBTLE LETTERING AT SIDE OF SCREEN) ── */}
+      <TouchableOpacity
+        activeOpacity={0.7}
+        onPress={handleForceSync}
+        style={styles.portraitVersionBar}
+      >
         <Text style={[styles.portraitVersionText, { fontSize: scaleFont(11) }]} {...crispTextProps}>
-          {appVersion.startsWith('v') ? appVersion : `v${appVersion}`}
+          {syncMessage || (appVersion.startsWith('v') ? appVersion : `v${appVersion}`)}
         </Text>
-      </View>
+      </TouchableOpacity>
 
       {/* ── FIXED POSITION BOTTOM AD IMAGE ── */}
       <View style={styles.fixedBottomAdWrapper}>
@@ -1328,6 +1344,21 @@ const styles = StyleSheet.create({
     width: 175,
     height: 48,
   },
+  homeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: kioskRadii.md,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 3,
+  },
   headerActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1361,6 +1392,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
+    zIndex: 1000,
   },
   searchContainer: {
     flexDirection: 'row',

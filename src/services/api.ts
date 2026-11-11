@@ -43,11 +43,27 @@ import { storageGetItem, storageSetItem, storageRemoveItem } from '../utils/stor
 export { storageGetItem, storageSetItem, storageRemoveItem };
 
 export async function getSavedServerUrl(): Promise<string> {
+  try {
+    const saved = await storageGetItem(KIOSK_SERVER_URL_KEY);
+    if (saved && typeof saved === 'string' && saved.trim()) {
+      return saved.trim().replace(/\/+$/, '');
+    }
+  } catch {}
   return PRODUCTION_SERVER_URL;
 }
 
 export async function getCandidateServerUrls(): Promise<string[]> {
-  return [PRODUCTION_SERVER_URL];
+  const list: string[] = [];
+  try {
+    const saved = await storageGetItem(KIOSK_SERVER_URL_KEY);
+    if (saved && typeof saved === 'string' && saved.trim()) {
+      list.push(saved.trim().replace(/\/+$/, ''));
+    }
+  } catch {}
+  if (!list.includes(PRODUCTION_SERVER_URL)) {
+    list.push(PRODUCTION_SERVER_URL);
+  }
+  return list;
 }
 
 function sanitizeMediaUrl(url: string, activeBaseUrl: string = PRODUCTION_SERVER_URL): string {
@@ -70,7 +86,8 @@ function sanitizeMediaUrl(url: string, activeBaseUrl: string = PRODUCTION_SERVER
     path = `/${path}`;
   }
 
-  return `${PRODUCTION_SERVER_URL}${path}`;
+  const base = (activeBaseUrl || PRODUCTION_SERVER_URL).replace(/\/+$/, '');
+  return `${base}${path}`;
 }
 
 
@@ -1469,6 +1486,7 @@ export async function logoutKioskDevice(): Promise<void> {
 
 export async function getCachedScreensavers(orientation?: string): Promise<KioskScreensaver[]> {
   try {
+    await mediaCacheService.initMediaCache().catch(() => {});
     const targetOri = orientation ? orientation.toUpperCase() : '';
     const orientationCacheKey = targetOri
       ? `${KIOSK_SCREENSAVERS_CACHE_KEY}_${targetOri}`
@@ -1488,7 +1506,11 @@ export async function getCachedScreensavers(orientation?: string): Promise<Kiosk
       if (Array.isArray(parsed) && parsed.length > 0) {
         let items: KioskScreensaver[] = parsed.map((item: any) => {
           const rawImg = item.image_url || item.image || '';
-          const fixedImg = mediaCacheService.resolveCachedImageUri(rawImg) || sanitizeMediaUrl(rawImg, activeBaseUrl);
+          let fixedImg = rawImg;
+          if (rawImg && !rawImg.startsWith('file://')) {
+            const cachedLocal = mediaCacheService.resolveCachedImageUri(rawImg);
+            fixedImg = cachedLocal || sanitizeMediaUrl(rawImg, activeBaseUrl);
+          }
           return {
             ...item,
             image: fixedImg,
@@ -1497,12 +1519,11 @@ export async function getCachedScreensavers(orientation?: string): Promise<Kiosk
         });
 
         if (targetOri) {
-          const filtered = items.filter(
-            (s) => !s.orientation || s.orientation === targetOri || s.orientation === 'BOTH'
-          );
-          if (filtered.length > 0) {
-            items = filtered;
-          }
+          const filtered = items.filter((s) => {
+            const ori = (s.orientation || '').toUpperCase();
+            return ori === targetOri || ori === 'BOTH';
+          });
+          return filtered;
         }
         return items;
       }
@@ -1523,40 +1544,61 @@ export async function fetchScreensavers(orientation?: string): Promise<KioskScre
   const cached: KioskScreensaver[] = await getCachedScreensavers(targetOri);
 
   const candidateUrls = await getCandidateServerUrls();
+  const token = await getStoredKioskToken();
   const macAddress = await getDeviceMacAddress();
-  const queryParts: string[] = [];
-  if (targetOri) queryParts.push(`orientation=${encodeURIComponent(targetOri)}`);
-  if (macAddress) queryParts.push(`device_id=${encodeURIComponent(macAddress)}`);
-  const orientationQuery = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
 
-  // Always download screensavers as per orientation from backend
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (macAddress) {
+    headers['X-Device-MAC'] = macAddress;
+    headers['X-Device-Id'] = macAddress;
+  }
+
+  // Endpoints: first try orientation-specific query, then universal query
+  const orientationQuery = targetOri ? `?orientation=${encodeURIComponent(targetOri)}` : '';
+
   for (const baseUrl of candidateUrls) {
-    const primaryEndpoint = `${baseUrl}/api/kiosk/screensavers/${orientationQuery}`;
-    const fallbackEndpoint = `${baseUrl}/api/kiosk/screensavers/`;
-    
-    for (const endpoint of [primaryEndpoint, fallbackEndpoint]) {
+    const cleanBase = baseUrl.replace(/\/+$/, '');
+    const endpointsToTry: string[] = [];
+    if (orientationQuery) {
+      endpointsToTry.push(`${cleanBase}/api/kiosk/screensavers/${orientationQuery}`);
+    }
+    endpointsToTry.push(`${cleanBase}/api/kiosk/screensavers/`);
+
+    for (const endpoint of endpointsToTry) {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
 
       try {
-        const response = await fetch(endpoint, { signal: controller.signal });
+        const response = await fetch(endpoint, {
+          headers,
+          signal: controller.signal,
+        });
         clearTimeout(timeoutId);
 
         if (response.ok) {
           const json = await response.json();
-          const screensaversList = json.screensavers || json;
+          const screensaversList = Array.isArray(json) ? json : json.screensavers || [];
           if (Array.isArray(screensaversList) && screensaversList.length > 0) {
-            await storageSetItem(KIOSK_SERVER_URL_KEY, baseUrl);
+            await storageSetItem(KIOSK_SERVER_URL_KEY, cleanBase);
 
             let mapped: KioskScreensaver[] = screensaversList.map((item: any) => {
               const rawImg = item.image_url || item.image || '';
-              const fixedImg = sanitizeMediaUrl(rawImg, baseUrl);
+              const fixedImg = sanitizeMediaUrl(rawImg, cleanBase);
+              const rawOri = (item.orientation || 'BOTH').toUpperCase();
+              const validOri: 'LANDSCAPE' | 'PORTRAIT' | 'BOTH' =
+                rawOri === 'LANDSCAPE' || rawOri === 'PORTRAIT' ? rawOri : 'BOTH';
+
               return {
                 id: String(item.id),
                 title: item.title || 'Excel Earthing Showcase',
                 image: fixedImg,
                 image_url: fixedImg,
-                orientation: (item.orientation || 'BOTH') as 'LANDSCAPE' | 'PORTRAIT' | 'BOTH',
+                orientation: validOri,
                 orientation_display: item.orientation_display || '',
                 duration_seconds: item.duration_seconds || 10,
                 display_order: item.display_order || 0,
@@ -1566,18 +1608,24 @@ export async function fetchScreensavers(orientation?: string): Promise<KioskScre
               };
             });
 
-            // If fallback endpoint was used, filter in memory by orientation
-            if (targetOri && endpoint === fallbackEndpoint) {
-              const filtered = mapped.filter(
-                (s) => !s.orientation || s.orientation === targetOri || s.orientation === 'BOTH'
-              );
+            // Filter by orientation if requested
+            if (targetOri) {
+              const filtered = mapped.filter((s) => {
+                const ori = (s.orientation || '').toUpperCase();
+                return ori === targetOri || ori === 'BOTH';
+              });
               if (filtered.length > 0) {
                 mapped = filtered;
               }
             }
 
-            // Resolve offline URIs and trigger background caching to disk
-            const resolved = mapped.map((s) => {
+            // Download media assets to persistent local disk storage
+            await mediaCacheService.initMediaCache().catch(() => {});
+            const ssImgs = mapped.map((s) => s.image_url || s.image).filter(Boolean);
+            await mediaCacheService.cacheBatchImages(ssImgs, 3).catch(() => {});
+
+            // Resolve local file:// URIs after caching
+            const resolved: KioskScreensaver[] = mapped.map((s) => {
               const resImg = mediaCacheService.resolveCachedImageUri(s.image) || s.image;
               return {
                 ...s,
@@ -1586,14 +1634,24 @@ export async function fetchScreensavers(orientation?: string): Promise<KioskScre
               };
             });
 
-            // Always persist latest downloaded screensavers to orientation-specific cache and general cache
+            // Persist to orientation-specific cache
             await storageSetItem(orientationCacheKey, JSON.stringify(resolved));
-            await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify(resolved));
-            await storageSetItem(KIOSK_SCREENSAVERS_LAST_FETCHED_KEY, String(Date.now()));
 
-            // Cache screensaver images to local device disk storage immediately in background
-            const ssImgs = mapped.map((s) => s.image_url || s.image).filter(Boolean);
-            mediaCacheService.cacheBatchImages(ssImgs).catch(() => {});
+            // Partition and store orientation caches
+            const landscapeItems = resolved.filter((s) => s.orientation === 'LANDSCAPE' || s.orientation === 'BOTH');
+            const portraitItems = resolved.filter((s) => s.orientation === 'PORTRAIT' || s.orientation === 'BOTH');
+            if (landscapeItems.length > 0) {
+              await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_LANDSCAPE`, JSON.stringify(landscapeItems));
+            }
+            if (portraitItems.length > 0) {
+              await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_PORTRAIT`, JSON.stringify(portraitItems));
+            }
+            if (!targetOri) {
+              await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify(resolved));
+            }
+
+            await storageSetItem(KIOSK_SCREENSAVERS_LAST_FETCHED_KEY, String(Date.now()));
+            console.log(`[fetchScreensavers] Successfully fetched and cached ${resolved.length} real screensavers from ${cleanBase}`);
 
             return resolved;
           }
@@ -1737,10 +1795,11 @@ export async function sendKioskHeartbeat(
       const desiredVer = data.desired_content_version ? String(data.desired_content_version).trim() : null;
       const hasSyncCommand = Array.isArray(data.commands) && data.commands.some((c: any) => c.command === 'SYNC_CONTENT');
 
-      if ((syncRequired || hasSyncCommand || (desiredVer && desiredVer !== currentVersion)) && desiredVer) {
-        console.log(`[Heartbeat] Server requested sync: Target v${desiredVer}, Current v${currentVersion}`);
+      if (syncRequired || hasSyncCommand || (desiredVer && desiredVer !== currentVersion)) {
+        const targetV = desiredVer || String(Number(currentVersion || '1') + 1);
+        console.log(`[Heartbeat] Server requested sync: Target v${targetV}, Current v${currentVersion}`);
         import('./syncService').then(({ syncService }) => {
-          syncService.performFullContentSync(desiredVer).catch((syncErr) => {
+          syncService.performFullContentSync(targetV).catch((syncErr) => {
             console.error('[Heartbeat] Content sync execution error:', syncErr);
           });
         });

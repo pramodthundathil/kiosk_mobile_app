@@ -69,9 +69,19 @@ export default function App() {
         // Pre-warm disk cache for instant display
         cached.forEach((s) => {
           const uri = s.image_url || s.image;
-          if (uri) Image.prefetch(uri).catch(() => {});
+          if (uri && typeof uri === 'string') Image.prefetch(uri).catch(() => {});
         });
       }
+
+      // Proactively download real screensavers from backend on startup in background
+      fetchScreensavers(currentOrientation)
+        .then((latest) => {
+          if (latest && latest.length > 0) {
+            setScreensavers(latest);
+            console.log(`[App] Synced ${latest.length} real screensavers from backend on startup.`);
+          }
+        })
+        .catch(() => {});
 
       // 2. Kiosk Startup Backend Verification:
       // When the kiosk starts up, hit the backend to check if the kiosk MAC ID is available and active.
@@ -193,15 +203,6 @@ export default function App() {
           <View style={styles.container}>
             <StatusBar hidden style="light" />
 
-            {/* Dynamic Screensaver Overlay (Plays after 30s inactivity even if not logged in) */}
-            {isScreensaverActive && (
-              <AttractLoop
-                metrics={responsiveMetrics}
-                screensavers={screensavers}
-                onDismiss={() => setIsScreensaverActive(false)}
-              />
-            )}
-
             {/* Animated Splash Screen Overlay */}
             {showSplash ? (
               <AnimatedSplashScreen onFinish={() => setShowSplash(false)} />
@@ -228,6 +229,14 @@ export default function App() {
               /* Login Screen: Displayed when not authenticated */
               <KioskLoginScreen onLoginSuccess={handleLoginSuccess} initialErrorMessage={authErrorMessage} />
             )}
+
+            {/* Dynamic Screensaver Overlay (Always on top of all screens, pre-warmed for zero-latency instant display) */}
+            <AttractLoop
+              metrics={responsiveMetrics}
+              screensavers={screensavers}
+              isActive={isScreensaverActive}
+              onDismiss={() => setIsScreensaverActive(false)}
+            />
           </View>
         </InactivityTracker>
       </KioskErrorBoundary>

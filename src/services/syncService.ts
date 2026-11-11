@@ -10,6 +10,7 @@ import {
   fetchCatalogProducts,
   fetchCatalogCategories,
   fetchScreensavers,
+  getCachedScreensavers,
   fetchMediaLibraryItems,
   saveCachedMediaLibrary,
   sendKioskHeartbeat,
@@ -17,6 +18,7 @@ import {
   KIOSK_LAST_SYNC_TIME_KEY,
   KIOSK_CACHED_PRODUCTS_KEY,
   KIOSK_CACHED_CATEGORIES_KEY,
+  KIOSK_SCREENSAVERS_CACHE_KEY,
 } from './api';
 import { mediaCacheService } from './mediaCacheService';
 import { FALLBACK_CATEGORY_IMAGES } from '../utils/kioskDesignHelper';
@@ -146,11 +148,14 @@ class KioskSyncService {
       const now = Date.now();
       const elapsed = lastSync ? now - lastSync : Infinity;
 
-      if (force || !lastSync || elapsed >= SYNC_INTERVAL_3_HOURS_MS) {
+      const cachedScreensavers = await getCachedScreensavers();
+      const needsScreensavers = !cachedScreensavers || cachedScreensavers.length === 0;
+
+      if (force || !lastSync || elapsed >= SYNC_INTERVAL_3_HOURS_MS || needsScreensavers) {
         console.log(
-          `[SyncService] Sync due (elapsed: ${
+          `[SyncService] Sync due (force: ${force}, elapsed: ${
             lastSync ? Math.round(elapsed / 60000) + ' min' : 'never'
-          }). Starting background collection...`
+          }, needsScreensavers: ${needsScreensavers}). Starting background collection...`
         );
         await this.performFullContentSync();
       } else {
@@ -419,6 +424,32 @@ class KioskSyncService {
             : undefined,
         }));
         await saveCachedMediaLibrary(resolvedMediaLibrary, mediaLibCategories);
+      }
+
+      // Persist screensavers with resolved local file:// URIs into offline storage
+      const allScreensaversList = Array.from(screensaversMap.values());
+      if (allScreensaversList.length > 0) {
+        const resolvedScreensavers: KioskScreensaver[] = allScreensaversList.map((ss) => {
+          const rawImg = ss.image_url || ss.image || '';
+          const localUri = mediaCacheService.resolveCachedImageUri(rawImg);
+          return {
+            ...ss,
+            image: localUri || rawImg,
+            image_url: localUri || rawImg,
+          };
+        });
+
+        const landscapeResolved = resolvedScreensavers.filter(
+          (s) => !s.orientation || s.orientation === 'LANDSCAPE' || s.orientation === 'BOTH'
+        );
+        const portraitResolved = resolvedScreensavers.filter(
+          (s) => !s.orientation || s.orientation === 'PORTRAIT' || s.orientation === 'BOTH'
+        );
+
+        await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify(resolvedScreensavers));
+        await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_LANDSCAPE`, JSON.stringify(landscapeResolved));
+        await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_PORTRAIT`, JSON.stringify(portraitResolved));
+        console.log(`[SyncService] Persisted ${resolvedScreensavers.length} screensavers to offline storage (${landscapeResolved.length} landscape, ${portraitResolved.length} portrait) with local URIs.`);
       }
 
       // 6. Update local content version and last sync timestamp
