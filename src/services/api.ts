@@ -42,32 +42,141 @@ export const KIOSK_MEDIA_LIBRARY_LAST_SYNC_KEY = '@kiosk_media_library_last_sync
 import { storageGetItem, storageSetItem, storageRemoveItem } from '../utils/storage';
 export { storageGetItem, storageSetItem, storageRemoveItem };
 
+export const KIOSK_BASE_URL_ENFORCED_KEY = '@kiosk_base_url_enforced_excel_v1';
+
+let hasCheckedBaseUrlMigration = false;
+let hasSyncedOnConnect = false;
+const serverConnectedListeners = new Set<() => void>();
+
+export function onServerFirstConnected(listener: () => void): () => void {
+  serverConnectedListeners.add(listener);
+  return () => {
+    serverConnectedListeners.delete(listener);
+  };
+}
+
+function notifyServerConnected(): void {
+  if (hasSyncedOnConnect) return;
+  hasSyncedOnConnect = true;
+  serverConnectedListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {}
+  });
+}
+
+function isLocalOrStaleServerUrl(url: string): boolean {
+  const lower = url.trim().toLowerCase();
+  if (!lower) return true;
+  if (!lower.startsWith('https://')) return true;
+  if (
+    lower.includes('localhost') ||
+    lower.includes('127.0.0.1') ||
+    lower.includes('10.0.2.2') ||
+    lower.includes('ngrok') ||
+    lower.includes('trycloudflare') ||
+    lower.includes('loca.lt') ||
+    /^https:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(lower)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Ensures the app defaults and migrates any old/local saved server URLs
+ * (e.g. preserved by Android Auto-Backup across builds) to https://excel.byteboot.in.
+ */
+export async function ensureProductionServerUrl(): Promise<string> {
+  if (!hasCheckedBaseUrlMigration) {
+    hasCheckedBaseUrlMigration = true;
+    try {
+      const migrated = await storageGetItem(KIOSK_BASE_URL_ENFORCED_KEY);
+      if (migrated !== 'true') {
+        await storageSetItem(KIOSK_SERVER_URL_KEY, PRODUCTION_SERVER_URL);
+        const rawCreds = await storageGetItem(KIOSK_SAVED_CREDENTIALS_KEY);
+        if (rawCreds) {
+          try {
+            const parsed = JSON.parse(rawCreds);
+            if (parsed && typeof parsed === 'object') {
+              parsed.serverUrl = PRODUCTION_SERVER_URL;
+              await storageSetItem(KIOSK_SAVED_CREDENTIALS_KEY, JSON.stringify(parsed));
+            }
+          } catch {}
+        }
+        await storageSetItem(KIOSK_BASE_URL_ENFORCED_KEY, 'true');
+        return PRODUCTION_SERVER_URL;
+      }
+    } catch {}
+  }
+  return await getSavedServerUrl();
+}
+
 export async function getSavedServerUrl(): Promise<string> {
+  if (!hasCheckedBaseUrlMigration) {
+    await ensureProductionServerUrl();
+  }
   try {
     const saved = await storageGetItem(KIOSK_SERVER_URL_KEY);
     if (saved && typeof saved === 'string' && saved.trim()) {
-      return saved.trim().replace(/\/+$/, '');
+      const clean = saved.trim().replace(/\/+$/, '');
+      if (!isLocalOrStaleServerUrl(clean)) {
+        return clean;
+      }
+      await storageSetItem(KIOSK_SERVER_URL_KEY, PRODUCTION_SERVER_URL);
     }
   } catch {}
   return PRODUCTION_SERVER_URL;
 }
 
 export async function getCandidateServerUrls(): Promise<string[]> {
-  const list: string[] = [];
+  const list: string[] = [PRODUCTION_SERVER_URL];
   try {
-    const saved = await storageGetItem(KIOSK_SERVER_URL_KEY);
-    if (saved && typeof saved === 'string' && saved.trim()) {
-      list.push(saved.trim().replace(/\/+$/, ''));
+    const saved = await getSavedServerUrl();
+    if (saved && saved !== PRODUCTION_SERVER_URL) {
+      list.unshift(saved);
     }
   } catch {}
-  if (!list.includes(PRODUCTION_SERVER_URL)) {
-    list.push(PRODUCTION_SERVER_URL);
-  }
   return list;
+}
+
+async function fetchWithCandidateFallback(
+  path: string,
+  options: RequestInit = {},
+  timeoutMs: number = 8000
+): Promise<{ response: Response; baseUrl: string }> {
+  const candidateUrls = await getCandidateServerUrls();
+  let lastErr: any = null;
+
+  for (const baseUrl of candidateUrls) {
+    const cleanBase = baseUrl.replace(/\/+$/, '');
+    const endpoint = `${cleanBase}${path.startsWith('/') ? path : `/${path}`}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(endpoint, {
+        ...options,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      return { response, baseUrl: cleanBase };
+    } catch (err) {
+      clearTimeout(timeoutId);
+      lastErr = err;
+    }
+  }
+
+  throw lastErr || new Error(`Unable to reach ${PRODUCTION_SERVER_URL}`);
 }
 
 function sanitizeMediaUrl(url: string, activeBaseUrl: string = PRODUCTION_SERVER_URL): string {
   if (!url) return '';
+
+  // Preserve local file:// URIs, data: URIs, etc.
+  if (url.startsWith('file://') || url.startsWith('data:') || url.startsWith('content://')) {
+    return url;
+  }
 
   // Preserve Amazon S3 URLs or any remote absolute HTTPS URL
   if (url.startsWith('https://') && !url.includes('localhost') && !url.includes('127.0.0.1')) {
@@ -84,6 +193,11 @@ function sanitizeMediaUrl(url: string, activeBaseUrl: string = PRODUCTION_SERVER
 
   if (!path.startsWith('/')) {
     path = `/${path}`;
+  }
+
+  // Ensure media prefix is present if missing on relative paths
+  if (!path.startsWith('/media/') && !path.startsWith('/static/')) {
+    path = `/media${path}`;
   }
 
   const base = (activeBaseUrl || PRODUCTION_SERVER_URL).replace(/\/+$/, '');
@@ -141,22 +255,37 @@ export async function loginKioskDevice(
   deviceSecret: string,
   serverUrl: string = DEFAULT_SERVER_URL
 ): Promise<{ success: boolean; data?: KioskAuthResponse; error?: string }> {
-  const targetUrl = (serverUrl || PRODUCTION_SERVER_URL).replace(/\/+$/, '');
+  let targetUrl = (serverUrl || PRODUCTION_SERVER_URL).trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(targetUrl)) {
+    targetUrl = `https://${targetUrl}`;
+  }
 
   try {
-    const res = await tryFetchLogin(targetUrl, macAddress, deviceSecret);
+    let activeUrl = targetUrl;
+    let res: { ok: boolean; status: number; json: any };
+    try {
+      res = await tryFetchLogin(activeUrl, macAddress, deviceSecret);
+    } catch (primaryErr) {
+      if (activeUrl !== PRODUCTION_SERVER_URL) {
+        activeUrl = PRODUCTION_SERVER_URL;
+        res = await tryFetchLogin(activeUrl, macAddress, deviceSecret);
+      } else {
+        throw primaryErr;
+      }
+    }
 
     if (res.ok && res.json.access) {
       await storageSetItem(KIOSK_TOKEN_KEY, res.json.access);
       if (res.json.refresh) await storageSetItem(KIOSK_REFRESH_KEY, res.json.refresh);
-      await storageSetItem(KIOSK_SERVER_URL_KEY, targetUrl);
+      await storageSetItem(KIOSK_SERVER_URL_KEY, activeUrl);
       await storageSetItem(KIOSK_INFO_KEY, JSON.stringify(res.json));
       await storageSetItem(KIOSK_IS_AUTHENTICATED_KEY, 'true');
       await storageSetItem(
         KIOSK_SAVED_CREDENTIALS_KEY,
-        JSON.stringify({ macAddress, deviceSecret, serverUrl: targetUrl })
+        JSON.stringify({ macAddress, deviceSecret, serverUrl: activeUrl })
       );
 
+      notifyServerConnected();
       return { success: true, data: res.json };
     } else {
       const errorMsg =
@@ -267,9 +396,7 @@ export async function verifyKioskStatus(explicitMac?: string): Promise<KioskVeri
   try {
     const macAddress = explicitMac || (await getDeviceMacAddress());
     const token = await getStoredKioskToken();
-    const serverUrl = await getSavedServerUrl();
-    const cleanUrl = serverUrl.replace(/\/+$/, '');
-    const endpoint = `${cleanUrl}/api/kiosk/verify/?mac_address=${encodeURIComponent(macAddress)}`;
+    const path = `/api/kiosk/verify/?mac_address=${encodeURIComponent(macAddress)}`;
 
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -280,15 +407,10 @@ export async function verifyKioskStatus(explicitMac?: string): Promise<KioskVeri
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-    const res = await fetch(endpoint, {
+    const { response: res } = await fetchWithCandidateFallback(path, {
       method: 'GET',
       headers,
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+    }, 6000);
 
     if (res.status === 404) {
       // Backend MAC ID is not available / kiosk deleted by admin
@@ -396,15 +518,11 @@ export async function ensureKioskSessionValid(): Promise<boolean> {
     // Attempt token refresh via refresh endpoint
     if (refreshToken) {
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        const refreshRes = await fetch(`${cleanUrl}/api/token/refresh/`, {
+        const { response: refreshRes } = await fetchWithCandidateFallback('/api/token/refresh/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({ refresh: refreshToken }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
+        }, 6000);
 
         if (refreshRes.ok) {
           const json = await refreshRes.json();
@@ -426,7 +544,10 @@ export async function ensureKioskSessionValid(): Promise<boolean> {
       try {
         const creds = JSON.parse(savedCredsRaw);
         if (creds.macAddress && creds.deviceSecret) {
-          const loginRes = await tryFetchLogin(creds.serverUrl || cleanUrl, creds.macAddress, creds.deviceSecret);
+          const targetLoginUrl = creds.serverUrl && !isLocalOrStaleServerUrl(creds.serverUrl)
+            ? creds.serverUrl
+            : cleanUrl;
+          const loginRes = await tryFetchLogin(targetLoginUrl, creds.macAddress, creds.deviceSecret);
           if (loginRes.ok && loginRes.json.access) {
             await storageSetItem(KIOSK_TOKEN_KEY, loginRes.json.access);
             if (loginRes.json.refresh) await storageSetItem(KIOSK_REFRESH_KEY, loginRes.json.refresh);
@@ -868,7 +989,7 @@ export async function fetchMediaLibraryItems(params?: {
     if (kioskId) queryParts.push(`kiosk_id=${encodeURIComponent(kioskId)}`);
     if (deviceId) queryParts.push(`device_id=${encodeURIComponent(deviceId)}`);
 
-    const endpoint = `${cleanUrl}/api/media-library/?${queryParts.join('&')}`;
+    const path = `/api/media-library/?${queryParts.join('&')}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
 
     let canSendToken = false;
@@ -885,18 +1006,15 @@ export async function fetchMediaLibraryItems(params?: {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
-    const response = await fetch(endpoint, { headers, signal: controller.signal });
-    clearTimeout(timeoutId);
+    const { response, baseUrl: activeBase } = await fetchWithCandidateFallback(path, { headers }, 8000);
 
     if (response.ok) {
       const data: MediaLibraryResponse = await response.json();
       if (Array.isArray(data.results)) {
         serverItems = data.results.map((item) => ({
           ...item,
-          file_url: sanitizeMediaUrl(item.file_url),
-          thumbnail_url: item.thumbnail_url ? sanitizeMediaUrl(item.thumbnail_url) : undefined,
+          file_url: sanitizeMediaUrl(item.file_url, activeBase),
+          thumbnail_url: item.thumbnail_url ? sanitizeMediaUrl(item.thumbnail_url, activeBase) : undefined,
         }));
       }
     }
@@ -992,7 +1110,8 @@ export async function fetchCatalogProducts(targetKioskId?: string, targetDeviceI
   try {
     const serverUrl = await getSavedServerUrl();
     const token = await getStoredKioskToken();
-    const cleanUrl = serverUrl.replace(/\/+$/, '');
+    let cleanUrl = serverUrl.replace(/\/+$/, '');
+    const macAddress = await getDeviceMacAddress();
 
     // Resolve kiosk identification for device-specific product filtering
     let kioskId = targetKioskId;
@@ -1004,15 +1123,27 @@ export async function fetchCatalogProducts(targetKioskId?: string, targetDeviceI
       if (!deviceId && activeIdentity.device_id) deviceId = activeIdentity.device_id;
     }
 
+    const effectiveDeviceId = deviceId || macAddress;
+
     const queryParams: string[] = [];
     if (kioskId) queryParams.push(`kiosk_id=${encodeURIComponent(kioskId)}`);
-    if (deviceId) queryParams.push(`device_id=${encodeURIComponent(deviceId)}`);
+    if (effectiveDeviceId) queryParams.push(`device_id=${encodeURIComponent(effectiveDeviceId)}`);
+    if (macAddress) queryParams.push(`mac_address=${encodeURIComponent(macAddress)}`);
     const qs = queryParams.length > 0 ? `?${queryParams.join('&')}` : '';
-    const endpoint = `${cleanUrl}/api/products/${qs}`;
+    const path = `/api/products/${qs}`;
 
     const headers: Record<string, string> = {
       'Accept': 'application/json',
     };
+    if (macAddress) {
+      headers['X-Device-MAC'] = macAddress;
+    }
+    if (effectiveDeviceId) {
+      headers['X-Device-Id'] = effectiveDeviceId;
+    }
+    if (kioskId) {
+      headers['X-Kiosk-Id'] = kioskId;
+    }
 
     // Check if token is expired before sending to prevent 403 Token is expired errors
     let canSendToken = false;
@@ -1032,21 +1163,17 @@ export async function fetchCatalogProducts(targetKioskId?: string, targetDeviceI
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-    let response = await fetch(endpoint, { headers, signal: controller.signal });
-    clearTimeout(timeoutId);
+    let { response, baseUrl: activeBase } = await fetchWithCandidateFallback(path, { headers }, 8000);
 
     // If server rejected the Kiosk JWT token (401 or 403), retry without Authorization header using query params
     if ((response.status === 401 || response.status === 403) && headers['Authorization']) {
-      const retryController = new AbortController();
-      const retryTimeout = setTimeout(() => retryController.abort(), 4000);
-      response = await fetch(endpoint, {
-        headers: { 'Accept': 'application/json' },
-        signal: retryController.signal,
-      });
-      clearTimeout(retryTimeout);
+      const retryRes = await fetchWithCandidateFallback(
+        path,
+        { headers: { 'Accept': 'application/json' } },
+        8000
+      );
+      response = retryRes.response;
+      activeBase = retryRes.baseUrl;
     }
 
     if (!response.ok) {
@@ -1055,6 +1182,7 @@ export async function fetchCatalogProducts(targetKioskId?: string, targetDeviceI
 
     const json = await response.json();
     if (!Array.isArray(json)) return await getCachedCatalogProducts();
+    if (activeBase) cleanUrl = activeBase;
 
     // Group flat child products by parent id for catalogs that return variants in the flat list
     const childVariantsMap = new Map<string, any[]>();
@@ -1395,15 +1523,8 @@ export async function fetchCatalogProducts(targetKioskId?: string, targetDeviceI
 
 export async function fetchCatalogCategories(): Promise<KioskCategory[]> {
   try {
-    const serverUrl = await getSavedServerUrl();
-    const cleanUrl = serverUrl.replace(/\/+$/, '');
-    const endpoint = `${cleanUrl}/api/products/categories/`;
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-    const response = await fetch(endpoint, { signal: controller.signal });
-    clearTimeout(timeoutId);
+    const { response, baseUrl } = await fetchWithCandidateFallback('/api/products/categories/', {}, 8000);
+    const cleanUrl = baseUrl.replace(/\/+$/, '');
 
     if (!response.ok) return await getCachedCatalogCategories();
 
@@ -1484,51 +1605,168 @@ export async function logoutKioskDevice(): Promise<void> {
 }
 
 
+export async function distributeAndCacheScreensavers(screensavers: KioskScreensaver[]): Promise<{
+  landscape: KioskScreensaver[];
+  portrait: KioskScreensaver[];
+  all: KioskScreensaver[];
+}> {
+  if (!screensavers || screensavers.length === 0) {
+    await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify([]));
+    await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_LANDSCAPE`, JSON.stringify([]));
+    await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_PORTRAIT`, JSON.stringify([]));
+    return { landscape: [], portrait: [], all: [] };
+  }
+
+  try {
+    // 1. Pre-warm media cache directory
+    await mediaCacheService.initMediaCache().catch(() => {});
+
+    // Helper to resolve local disk file:// URIs for screensavers
+    const resolveItems = (list: KioskScreensaver[]) =>
+      list.map((s) => {
+        const rawImg = s.image_url || s.image || '';
+        let fixedImg = rawImg;
+        if (rawImg && !rawImg.startsWith('file://')) {
+          const cachedLocal = mediaCacheService.resolveCachedImageUri(rawImg);
+          if (cachedLocal) fixedImg = cachedLocal;
+        }
+        const rawDur = Number(s.duration_seconds || (s as any).duration);
+        const validDur = rawDur > 0 ? rawDur : 10;
+        return {
+          ...s,
+          duration_seconds: validDur,
+          image: fixedImg,
+          image_url: fixedImg,
+        };
+      });
+
+    // 2. Resolve local file:// URIs for each screensaver if already cached
+    const resolvedAll: KioskScreensaver[] = resolveItems(screensavers);
+
+    // 3. Strictly partition into Landscape and Portrait matching orientation
+    // Portrait screensavers ONLY for portrait kiosks; Landscape screensavers ONLY for landscape kiosks.
+    // Screensavers with orientation 'BOTH' (universal) are included in both.
+    const strictlyLandscape = resolvedAll.filter(
+      (s) => (s.orientation || '').toUpperCase() === 'LANDSCAPE' || (s.orientation || '').toUpperCase() === 'BOTH'
+    );
+    const landscapeItems = strictlyLandscape;
+
+    const strictlyPortrait = resolvedAll.filter(
+      (s) => (s.orientation || '').toUpperCase() === 'PORTRAIT' || (s.orientation || '').toUpperCase() === 'BOTH'
+    );
+    const portraitItems = strictlyPortrait;
+
+    // 4. Save metadata to local storage IMMEDIATELY so UI and Force Sync never wait or block!
+    await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify(resolvedAll));
+    await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_LANDSCAPE`, JSON.stringify(landscapeItems));
+    await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_PORTRAIT`, JSON.stringify(portraitItems));
+    await storageSetItem(KIOSK_SCREENSAVERS_LAST_FETCHED_KEY, String(Date.now()));
+
+    console.log(
+      `[distributeAndCacheScreensavers] Distributed ${resolvedAll.length} screensavers to local storage (${landscapeItems.length} landscape, ${portraitItems.length} portrait) immediately.`
+    );
+
+    // 5. Asynchronously download remote images to offline disk storage in the background without blocking the UI
+    const ssImgs = screensavers
+      .map((s) => s.image_url || s.image)
+      .filter((u): u is string => typeof u === 'string' && u.startsWith('http'));
+    if (ssImgs.length > 0) {
+      mediaCacheService.cacheBatchImages(ssImgs, 2).then(async () => {
+        // Once downloaded to local disk, re-resolve with permanent file:// URIs and re-save
+        // This guarantees offline availability without depending on network connection
+        const diskResolvedAll = resolveItems(screensavers);
+        const diskLandscape = diskResolvedAll.filter(
+          (s) => (s.orientation || '').toUpperCase() === 'LANDSCAPE' || (s.orientation || '').toUpperCase() === 'BOTH'
+        );
+        const diskPortrait = diskResolvedAll.filter(
+          (s) => (s.orientation || '').toUpperCase() === 'PORTRAIT' || (s.orientation || '').toUpperCase() === 'BOTH'
+        );
+
+        await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify(diskResolvedAll));
+        await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_LANDSCAPE`, JSON.stringify(diskLandscape));
+        await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_PORTRAIT`, JSON.stringify(diskPortrait));
+      }).catch((cacheErr) => {
+        console.warn('[distributeAndCacheScreensavers] Background media cache notice:', cacheErr);
+      });
+    }
+
+    return {
+      landscape: landscapeItems,
+      portrait: portraitItems,
+      all: resolvedAll,
+    };
+  } catch (err) {
+    console.warn('[distributeAndCacheScreensavers] Storage distribution notice:', err);
+    const l = screensavers.filter((s) => (s.orientation || '').toUpperCase() === 'LANDSCAPE' || (s.orientation || '').toUpperCase() === 'BOTH');
+    const p = screensavers.filter((s) => (s.orientation || '').toUpperCase() === 'PORTRAIT' || (s.orientation || '').toUpperCase() === 'BOTH');
+    return {
+      landscape: l,
+      portrait: p,
+      all: screensavers,
+    };
+  }
+}
+
 export async function getCachedScreensavers(orientation?: string): Promise<KioskScreensaver[]> {
   try {
     await mediaCacheService.initMediaCache().catch(() => {});
     const targetOri = orientation ? orientation.toUpperCase() : '';
-    const orientationCacheKey = targetOri
-      ? `${KIOSK_SCREENSAVERS_CACHE_KEY}_${targetOri}`
-      : KIOSK_SCREENSAVERS_CACHE_KEY;
 
-    let raw = await storageGetItem(orientationCacheKey);
-    // If specific orientation cache is empty, check general cache
-    if (!raw && targetOri) {
-      raw = await storageGetItem(KIOSK_SCREENSAVERS_CACHE_KEY);
+    const tryParse = (rawStr: string | null): KioskScreensaver[] => {
+      if (!rawStr) return [];
+      try {
+        const parsed = JSON.parse(rawStr);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch {}
+      return [];
+    };
+
+    let items: KioskScreensaver[] = [];
+
+    // 1. Try orientation-specific key first
+    if (targetOri) {
+      const specificRaw = await storageGetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_${targetOri}`);
+      items = tryParse(specificRaw);
     }
 
-    const candidateUrls = await getCandidateServerUrls();
-    const activeBaseUrl = candidateUrls[0] || DEFAULT_SERVER_URL;
-
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        let items: KioskScreensaver[] = parsed.map((item: any) => {
-          const rawImg = item.image_url || item.image || '';
-          let fixedImg = rawImg;
-          if (rawImg && !rawImg.startsWith('file://')) {
-            const cachedLocal = mediaCacheService.resolveCachedImageUri(rawImg);
-            fixedImg = cachedLocal || sanitizeMediaUrl(rawImg, activeBaseUrl);
-          }
-          return {
-            ...item,
-            image: fixedImg,
-            image_url: fixedImg,
-          };
+    // 2. If empty, try general screensavers cache key
+    if (items.length === 0) {
+      const generalRaw = await storageGetItem(KIOSK_SCREENSAVERS_CACHE_KEY);
+      const generalItems = tryParse(generalRaw);
+      if (targetOri && generalItems.length > 0) {
+        items = generalItems.filter((s) => {
+          const ori = (s.orientation || '').toUpperCase();
+          return ori === targetOri || ori === 'BOTH';
         });
-
-        if (targetOri) {
-          const filtered = items.filter((s) => {
-            const ori = (s.orientation || '').toUpperCase();
-            return ori === targetOri || ori === 'BOTH';
-          });
-          return filtered;
-        }
-        return items;
+      } else if (!targetOri) {
+        items = generalItems;
       }
     }
-  } catch (e) {}
+
+    if (items.length > 0) {
+      const candidateUrls = await getCandidateServerUrls();
+      const activeBaseUrl = candidateUrls[0] || DEFAULT_SERVER_URL;
+
+      return items.map((item: any) => {
+        const rawImg = item.image_url || item.image || '';
+        let fixedImg = rawImg;
+        if (rawImg && !rawImg.startsWith('file://')) {
+          const cachedLocal = mediaCacheService.resolveCachedImageUri(rawImg);
+          fixedImg = cachedLocal || sanitizeMediaUrl(rawImg, activeBaseUrl);
+        }
+        const rawDur = Number(item.duration_seconds || item.duration);
+        const validDur = rawDur > 0 ? rawDur : 10;
+        return {
+          ...item,
+          duration_seconds: validDur,
+          image: fixedImg,
+          image_url: fixedImg,
+        };
+      });
+    }
+  } catch (e) {
+    console.warn('[getCachedScreensavers] Read error:', e);
+  }
   return [];
 }
 
@@ -1536,9 +1774,6 @@ export const KIOSK_SCREENSAVERS_LAST_FETCHED_KEY = '@kiosk_screensavers_last_fet
 
 export async function fetchScreensavers(orientation?: string): Promise<KioskScreensaver[]> {
   const targetOri = orientation ? orientation.toUpperCase() : '';
-  const orientationCacheKey = targetOri
-    ? `${KIOSK_SCREENSAVERS_CACHE_KEY}_${targetOri}`
-    : KIOSK_SCREENSAVERS_CACHE_KEY;
 
   // Retrieve cached screensavers as instant fallback if network is unreachable
   const cached: KioskScreensaver[] = await getCachedScreensavers(targetOri);
@@ -1546,45 +1781,82 @@ export async function fetchScreensavers(orientation?: string): Promise<KioskScre
   const candidateUrls = await getCandidateServerUrls();
   const token = await getStoredKioskToken();
   const macAddress = await getDeviceMacAddress();
+  const identity = await getActiveKioskIdentity();
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
+  let canSendToken = false;
   if (token) {
+    const payload = parseJwtPayload(token);
+    if (payload && payload.exp) {
+      if (Date.now() < payload.exp * 1000) canSendToken = true;
+    } else {
+      canSendToken = true;
+    }
+  }
+  if (canSendToken && token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
+  const effectiveDeviceId = identity.device_id || macAddress;
   if (macAddress) {
     headers['X-Device-MAC'] = macAddress;
-    headers['X-Device-Id'] = macAddress;
+  }
+  if (effectiveDeviceId) {
+    headers['X-Device-Id'] = effectiveDeviceId;
   }
 
-  // Endpoints: first try orientation-specific query, then universal query
-  const orientationQuery = targetOri ? `?orientation=${encodeURIComponent(targetOri)}` : '';
+  // Endpoints: first try fetching ALL screensavers with device ID + universal queries
+  const queryParts: string[] = ['all=true'];
+  if (targetOri) queryParts.push(`orientation=${encodeURIComponent(targetOri)}`);
+  if (effectiveDeviceId) queryParts.push(`device_id=${encodeURIComponent(effectiveDeviceId)}`);
+  if (identity.kiosk_id) queryParts.push(`kiosk_id=${encodeURIComponent(identity.kiosk_id)}`);
+  const fullQuery = `?${queryParts.join('&')}`;
 
   for (const baseUrl of candidateUrls) {
     const cleanBase = baseUrl.replace(/\/+$/, '');
     const endpointsToTry: string[] = [];
-    if (orientationQuery) {
-      endpointsToTry.push(`${cleanBase}/api/kiosk/screensavers/${orientationQuery}`);
+    endpointsToTry.push(`${cleanBase}/api/kiosk/screensavers/${fullQuery}`);
+    endpointsToTry.push(`${cleanBase}/api/kiosk/screensavers/?all=true`);
+    const deviceOnlyQuery = effectiveDeviceId ? `?device_id=${encodeURIComponent(effectiveDeviceId)}` : '';
+    if (deviceOnlyQuery && !endpointsToTry.includes(`${cleanBase}/api/kiosk/screensavers/${deviceOnlyQuery}`)) {
+      endpointsToTry.push(`${cleanBase}/api/kiosk/screensavers/${deviceOnlyQuery}`);
     }
     endpointsToTry.push(`${cleanBase}/api/kiosk/screensavers/`);
 
     for (const endpoint of endpointsToTry) {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
 
       try {
-        const response = await fetch(endpoint, {
+        let response = await fetch(endpoint, {
           headers,
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
 
+        if ((response.status === 401 || response.status === 403) && headers['Authorization']) {
+          const retryController = new AbortController();
+          const retryTimeout = setTimeout(() => retryController.abort(), 8000);
+          response = await fetch(endpoint, {
+            headers: { Accept: 'application/json' },
+            signal: retryController.signal,
+          });
+          clearTimeout(retryTimeout);
+        }
+
         if (response.ok) {
           const json = await response.json();
           const screensaversList = Array.isArray(json) ? json : json.screensavers || [];
-          if (Array.isArray(screensaversList) && screensaversList.length > 0) {
+          if (Array.isArray(screensaversList)) {
             await storageSetItem(KIOSK_SERVER_URL_KEY, cleanBase);
+            notifyServerConnected();
+
+            if (screensaversList.length === 0) {
+              // Server explicitly returned 0 screensavers (all deleted or deactivated)
+              await distributeAndCacheScreensavers([]);
+              return [];
+            }
 
             let mapped: KioskScreensaver[] = screensaversList.map((item: any) => {
               const rawImg = item.image_url || item.image || '';
@@ -1592,6 +1864,8 @@ export async function fetchScreensavers(orientation?: string): Promise<KioskScre
               const rawOri = (item.orientation || 'BOTH').toUpperCase();
               const validOri: 'LANDSCAPE' | 'PORTRAIT' | 'BOTH' =
                 rawOri === 'LANDSCAPE' || rawOri === 'PORTRAIT' ? rawOri : 'BOTH';
+              const rawDur = Number(item.duration_seconds || item.duration);
+              const validDur = rawDur > 0 ? rawDur : 10;
 
               return {
                 id: String(item.id),
@@ -1600,60 +1874,24 @@ export async function fetchScreensavers(orientation?: string): Promise<KioskScre
                 image_url: fixedImg,
                 orientation: validOri,
                 orientation_display: item.orientation_display || '',
-                duration_seconds: item.duration_seconds || 10,
-                display_order: item.display_order || 0,
+                duration_seconds: validDur,
+                display_order: Number(item.display_order) || 0,
                 caption: item.caption || '',
                 description: item.description || '',
                 is_active: item.is_active ?? true,
               };
             });
 
-            // Filter by orientation if requested
-            if (targetOri) {
-              const filtered = mapped.filter((s) => {
-                const ori = (s.orientation || '').toUpperCase();
-                return ori === targetOri || ori === 'BOTH';
-              });
-              if (filtered.length > 0) {
-                mapped = filtered;
-              }
+            // Automatically download, resolve, and distribute into local storage partitions
+            const distributed = await distributeAndCacheScreensavers(mapped);
+
+            if (targetOri === 'PORTRAIT' && distributed.portrait.length > 0) {
+              return distributed.portrait;
             }
-
-            // Download media assets to persistent local disk storage
-            await mediaCacheService.initMediaCache().catch(() => {});
-            const ssImgs = mapped.map((s) => s.image_url || s.image).filter(Boolean);
-            await mediaCacheService.cacheBatchImages(ssImgs, 3).catch(() => {});
-
-            // Resolve local file:// URIs after caching
-            const resolved: KioskScreensaver[] = mapped.map((s) => {
-              const resImg = mediaCacheService.resolveCachedImageUri(s.image) || s.image;
-              return {
-                ...s,
-                image: resImg,
-                image_url: resImg,
-              };
-            });
-
-            // Persist to orientation-specific cache
-            await storageSetItem(orientationCacheKey, JSON.stringify(resolved));
-
-            // Partition and store orientation caches
-            const landscapeItems = resolved.filter((s) => s.orientation === 'LANDSCAPE' || s.orientation === 'BOTH');
-            const portraitItems = resolved.filter((s) => s.orientation === 'PORTRAIT' || s.orientation === 'BOTH');
-            if (landscapeItems.length > 0) {
-              await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_LANDSCAPE`, JSON.stringify(landscapeItems));
+            if (targetOri === 'LANDSCAPE' && distributed.landscape.length > 0) {
+              return distributed.landscape;
             }
-            if (portraitItems.length > 0) {
-              await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_PORTRAIT`, JSON.stringify(portraitItems));
-            }
-            if (!targetOri) {
-              await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify(resolved));
-            }
-
-            await storageSetItem(KIOSK_SCREENSAVERS_LAST_FETCHED_KEY, String(Date.now()));
-            console.log(`[fetchScreensavers] Successfully fetched and cached ${resolved.length} real screensavers from ${cleanBase}`);
-
-            return resolved;
+            return distributed.all;
           }
         }
       } catch (err) {
@@ -1710,10 +1948,6 @@ export async function sendKioskHeartbeat(
       console.warn('[Heartbeat] Location identification notice:', locErr);
     }
 
-    const serverUrl = await getSavedServerUrl();
-    const cleanUrl = serverUrl.replace(/\/+$/, '');
-    const endpoint = `${cleanUrl}/api/kiosk/heartbeat/`;
-
     // Retrieve active local content version
     let currentVersion = '1';
     try {
@@ -1763,19 +1997,15 @@ export async function sendKioskHeartbeat(
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-    const res = await fetch(endpoint, {
+    const { response: res } = await fetchWithCandidateFallback('/api/kiosk/heartbeat/', {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+    }, 6000);
 
     if (res.ok) {
       const data = await res.json();
+      notifyServerConnected();
 
       // Check if server explicitly commanded terminal logout
       if (data.action === 'LOGOUT' || data.logout === true) {

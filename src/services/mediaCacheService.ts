@@ -21,32 +21,50 @@ function getMediaDirectory(): string | null {
 }
 
 /**
+ * Normalizes a URL or path to a stable path without protocol/host/port.
+ * e.g. "http://192.168.1.10:8000/media/screensavers/abc.jpg" -> "/media/screensavers/abc.jpg"
+ */
+function getNormalizedPath(url: string): string {
+  if (!url) return '';
+  const clean = url.split('?')[0];
+  const match = clean.match(/^https?:\/\/[^\/]+(\/.*)$/);
+  if (match && match[1]) {
+    return match[1];
+  }
+  return clean.startsWith('/') ? clean : `/${clean}`;
+}
+
+/**
  * Computes a deterministic safe local filename for a given URL.
+ * Strips query parameters (such as AWS S3 presigned tokens/timestamps) and normalizes host/protocol
+ * so the cache key is stable across offline reboots, dynamic IP changes, or server shifts.
  */
 function getFilenameForUrl(url: string): string {
   if (!url) return 'media.jpg';
 
+  const cleanUrl = url.split('?')[0];
   let ext = '.jpg';
   try {
-    const cleanUrl = url.split('?')[0];
     const match = cleanUrl.match(/\.([a-z0-9]{2,6})$/i);
     if (match) {
       ext = `.${match[1].toLowerCase()}`;
     }
   } catch {}
 
+  const normalizedPath = getNormalizedPath(cleanUrl);
+
   let hash = 0;
-  for (let i = 0; i < url.length; i++) {
-    hash = (hash << 5) - hash + url.charCodeAt(i);
+  for (let i = 0; i < normalizedPath.length; i++) {
+    hash = (hash << 5) - hash + normalizedPath.charCodeAt(i);
     hash |= 0;
   }
   const safeHash = Math.abs(hash).toString(36);
   const slug =
-    url
+    normalizedPath
       .split('/')
       .pop()
-      ?.split('?')[0]
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      ?.replace(/\.[^/.]+$/, '') // remove extension before sanitizing
+      ?.replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(-20) || 'media';
 
   return `${safeHash}_${slug}${ext}`;
@@ -54,6 +72,28 @@ function getFilenameForUrl(url: string): string {
 
 class MediaCacheService {
   private diskFilenamesSet = new Set<string>();
+  private cacheListeners: Set<(remoteUrl: string, localUri: string) => void> = new Set();
+  private inFlightDownloads = new Map<string, Promise<string>>();
+
+  /**
+   * Subscribe to notifications whenever a remote media asset finishes downloading to local disk.
+   */
+  onMediaCached(listener: (remoteUrl: string, localUri: string) => void): () => void {
+    this.cacheListeners.add(listener);
+    return () => {
+      this.cacheListeners.delete(listener);
+    };
+  }
+
+  private notifyCacheListeners(remoteUrl: string, localUri: string) {
+    this.cacheListeners.forEach((fn) => {
+      try {
+        fn(remoteUrl, localUri);
+      } catch (e) {
+        console.warn('[MediaCacheService] Listener error:', e);
+      }
+    });
+  }
 
   /**
    * Initializes the media cache directory and loads persisted cache mapping into memory.
@@ -115,33 +155,50 @@ class MediaCacheService {
       return url;
     }
 
-    const cached = memoryCacheMap[url];
-    if (cached) {
-      return cached;
-    }
+    const cleanUrl = url.split('?')[0];
+    const normPath = getNormalizedPath(cleanUrl);
 
-    // Check alternate protocol (http vs https)
+    // 1. Check exact URL, clean URL, and normalized relative path in memory map
+    if (memoryCacheMap[url]) return memoryCacheMap[url];
+    if (memoryCacheMap[cleanUrl]) return memoryCacheMap[cleanUrl];
+    if (normPath && memoryCacheMap[normPath]) return memoryCacheMap[normPath];
+
+    // 2. Check alternate protocol (http vs https)
     const altUrl = url.startsWith('https://')
       ? url.replace('https://', 'http://')
       : url.startsWith('http://')
       ? url.replace('http://', 'https://')
       : null;
-    if (altUrl && memoryCacheMap[altUrl]) {
-      return memoryCacheMap[altUrl];
+    if (altUrl) {
+      if (memoryCacheMap[altUrl]) return memoryCacheMap[altUrl];
+      const altClean = altUrl.split('?')[0];
+      if (memoryCacheMap[altClean]) return memoryCacheMap[altClean];
     }
 
-    // Check by deterministic safe filename on local disk
+    // 3. Check by deterministic safe filename on local disk
     const dir = getMediaDirectory();
     if (dir) {
       const filename = getFilenameForUrl(url);
       if (this.diskFilenamesSet.has(filename)) {
         const localPath = `${dir}${filename}`;
         memoryCacheMap[url] = localPath;
+        memoryCacheMap[cleanUrl] = localPath;
+        if (normPath) memoryCacheMap[normPath] = localPath;
         return localPath;
       }
     }
 
     return url;
+  }
+
+  /**
+   * Returns true if the media asset is guaranteed to exist as a local file:// on device storage.
+   */
+  isLocallyCached(url?: string | null): boolean {
+    if (!url) return false;
+    if (url.startsWith('file://')) return true;
+    const resolved = this.resolveCachedImageUri(url);
+    return Boolean(resolved && resolved.startsWith('file://'));
   }
 
   /**
@@ -158,12 +215,18 @@ class MediaCacheService {
     const dir = getMediaDirectory();
     if (!dir) return url;
 
+    const cleanUrl = url.split('?')[0];
+    const normPath = getNormalizedPath(cleanUrl);
+
     // Check if already in map and file actually exists on disk
-    const existingLocalUri = memoryCacheMap[url];
+    const existingLocalUri = memoryCacheMap[url] || memoryCacheMap[cleanUrl] || (normPath ? memoryCacheMap[normPath] : null);
     if (existingLocalUri) {
       try {
         const fileInfo = await FileSystem.getInfoAsync(existingLocalUri);
         if (fileInfo.exists && (fileInfo as any).size > 0) {
+          memoryCacheMap[url] = existingLocalUri;
+          memoryCacheMap[cleanUrl] = existingLocalUri;
+          if (normPath) memoryCacheMap[normPath] = existingLocalUri;
           return existingLocalUri;
         }
       } catch {}
@@ -172,30 +235,53 @@ class MediaCacheService {
     const filename = getFilenameForUrl(url);
     const targetFileUri = `${dir}${filename}`;
 
-    try {
-      // Check if file is already on disk (e.g. from previous app run)
-      const checkInfo = await FileSystem.getInfoAsync(targetFileUri);
-      if (checkInfo.exists && (checkInfo as any).size > 0) {
-        this.diskFilenamesSet.add(filename);
-        memoryCacheMap[url] = targetFileUri;
-        this.saveCacheMapDebounced();
-        return targetFileUri;
-      }
-
-      // Download from remote server to local persistent storage
-      const downloadRes = await FileSystem.downloadAsync(url, targetFileUri);
-      if (downloadRes && downloadRes.status === 200) {
-        this.diskFilenamesSet.add(filename);
-        memoryCacheMap[url] = targetFileUri;
-        this.saveCacheMapDebounced();
-        return targetFileUri;
-      } else {
-        return url;
-      }
-    } catch (err) {
-      // Network failure or offline
-      return existingLocalUri || url;
+    const existingFlight = this.inFlightDownloads.get(filename);
+    if (existingFlight) {
+      return existingFlight;
     }
+
+    const downloadPromise = (async (): Promise<string> => {
+      const tempPartUri = `${targetFileUri}.part`;
+      try {
+        // Check if file is already on disk (e.g. from previous app run)
+        const checkInfo = await FileSystem.getInfoAsync(targetFileUri);
+        if (checkInfo.exists && (checkInfo as any).size > 0) {
+          this.diskFilenamesSet.add(filename);
+          memoryCacheMap[url] = targetFileUri;
+          memoryCacheMap[cleanUrl] = targetFileUri;
+          if (normPath) memoryCacheMap[normPath] = targetFileUri;
+          this.saveCacheMapDebounced();
+          this.notifyCacheListeners(url, targetFileUri);
+          return targetFileUri;
+        }
+
+        // Download atomically to temp path before moving into final persistent file
+        const downloadRes = await FileSystem.downloadAsync(url, tempPartUri);
+        if (downloadRes && downloadRes.status === 200) {
+          await FileSystem.deleteAsync(targetFileUri, { idempotent: true }).catch(() => {});
+          await FileSystem.moveAsync({ from: tempPartUri, to: targetFileUri });
+          this.diskFilenamesSet.add(filename);
+          memoryCacheMap[url] = targetFileUri;
+          memoryCacheMap[cleanUrl] = targetFileUri;
+          if (normPath) memoryCacheMap[normPath] = targetFileUri;
+          this.saveCacheMapDebounced();
+          this.notifyCacheListeners(url, targetFileUri);
+          return targetFileUri;
+        } else {
+          await FileSystem.deleteAsync(tempPartUri, { idempotent: true }).catch(() => {});
+          return url;
+        }
+      } catch (err) {
+        await FileSystem.deleteAsync(tempPartUri, { idempotent: true }).catch(() => {});
+        // Network failure or offline
+        return existingLocalUri || url;
+      } finally {
+        this.inFlightDownloads.delete(filename);
+      }
+    })();
+
+    this.inFlightDownloads.set(filename, downloadPromise);
+    return downloadPromise;
   }
 
   /**

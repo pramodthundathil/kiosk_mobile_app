@@ -271,7 +271,7 @@ export const MediaViewerScreen: React.FC<MediaViewerScreenProps> = ({
   onHome,
 }) => {
   const { isLandscape, scaleFont, scaleSpacing, crispTextProps } = metrics;
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Crossfade and micro-scale animations for media transitions
   const fadeAnim = useRef(new Animated.Value(1)).current;

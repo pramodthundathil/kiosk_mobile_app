@@ -73,8 +73,8 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   // Main vertical scroll ref for scrolling to top when selecting variants
-  const mainScrollRef = useRef<ScrollView>(null);
-  const tabsScrollRef = useRef<ScrollView>(null);
+  const mainScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const tabsScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Live Clock state for landscape footer
   const [currentTime, setCurrentTime] = useState('');

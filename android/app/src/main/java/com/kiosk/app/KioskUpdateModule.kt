@@ -458,15 +458,22 @@ class KioskUpdateModule(private val reactContext: ReactApplicationContext) :
     fun requestOverlayPermission(promise: Promise) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (!Settings.canDrawOverlays(reactContext)) {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${reactContext.packageName}")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${reactContext.packageName}")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (intent.resolveActivity(reactContext.packageManager) != null) {
+                        reactContext.startActivity(intent)
+                        promise.resolve(true)
+                        return
+                    }
+                    Log.w(TAG, "Overlay permission Settings activity not available on this device.")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to launch overlay permission Settings activity: ${e.message}")
                 }
-                reactContext.startActivity(intent)
-                promise.resolve(true)
-                return
             }
         }
         promise.resolve(false)

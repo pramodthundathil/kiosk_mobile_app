@@ -23,7 +23,19 @@ class MainActivity : ReactActivity() {
     // This is required for expo-splash-screen.
     setTheme(R.style.AppTheme)
     super.onCreate(null)
-    enableMaxResolutionAnd4KDisplay()
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+
+    // Eliminate any black bars around display cutouts (notches) or navigation areas
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      window.attributes.layoutInDisplayCutoutMode =
+        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    }
+    window.setFlags(
+      WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+      WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+    )
+
     enableImmersiveStickyMode()
   }
 
@@ -47,55 +59,7 @@ class MainActivity : ReactActivity() {
   }
 
   /**
-   * Automatically switches the window surface to the highest available display mode
-   * (e.g. 3840x2160 UHD / 4K) supported by the connected display or TV panel.
-   */
-  private fun enableMaxResolutionAnd4KDisplay() {
-    try {
-      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-      window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
-
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        window.decorView.post {
-          try {
-            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-              display
-            } else {
-              @Suppress("DEPRECATION")
-              windowManager.defaultDisplay
-            }
-
-            currentDisplay?.let { disp ->
-              val modes = disp.supportedModes
-              if (modes != null && modes.isNotEmpty()) {
-                var bestMode = disp.mode
-                for (m in modes) {
-                  val bestPixels = bestMode.physicalWidth.toLong() * bestMode.physicalHeight.toLong()
-                  val candidatePixels = m.physicalWidth.toLong() * m.physicalHeight.toLong()
-                  if (candidatePixels > bestPixels ||
-                    (candidatePixels == bestPixels && m.refreshRate > bestMode.refreshRate)
-                  ) {
-                    bestMode = m
-                  }
-                }
-
-                val params = window.attributes
-                params.preferredDisplayModeId = bestMode.modeId
-                window.attributes = params
-              }
-            }
-          } catch (e: Exception) {
-            e.printStackTrace()
-          }
-        }
-      }
-    } catch (e: Exception) {
-      e.printStackTrace()
-    }
-  }
-
-  /**
-   * Enables edge-to-edge sticky immersive mode so the app uses 100% of the 4K canvas
+   * Enables edge-to-edge sticky immersive mode so the app uses 100% of the canvas
    * without system status bars or navigation bars interrupting.
    */
   private fun enableImmersiveStickyMode() {

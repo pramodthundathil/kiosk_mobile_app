@@ -21,7 +21,7 @@ interface InactivityTrackerProps {
 }
 
 export const InactivityTracker: React.FC<InactivityTrackerProps> = ({
-  inactivityTimeoutMs = 30000,
+  inactivityTimeoutMs = 32000,
   onInactivity,
   onReset,
   children,
@@ -104,5 +104,5 @@ export const InactivityTracker: React.FC<InactivityTrackerProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { flex: 1, width: '100%', height: '100%' },
 });

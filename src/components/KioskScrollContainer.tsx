@@ -39,7 +39,7 @@ export interface KioskScrollContainerProps extends ScrollViewProps {
  * Automatically fades out when reaching the bottom and fades in when scrolling back up.
  * Supports tapping the arrow to scroll down smoothly.
  */
-export const KioskScrollContainer = forwardRef<ScrollView, KioskScrollContainerProps>(
+export const KioskScrollContainer = forwardRef<React.ComponentRef<typeof ScrollView>, KioskScrollContainerProps>(
   (
     {
       children,
@@ -61,8 +61,8 @@ export const KioskScrollContainer = forwardRef<ScrollView, KioskScrollContainerP
     },
     ref
   ) => {
-    const localScrollViewRef = useRef<ScrollView>(null);
-    useImperativeHandle(ref, () => localScrollViewRef.current as ScrollView);
+    const localScrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    useImperativeHandle(ref, () => localScrollViewRef.current as any);
 
     const [isScrollable, setIsScrollable] = useState(false);
     const scrollYRef = useRef(0);

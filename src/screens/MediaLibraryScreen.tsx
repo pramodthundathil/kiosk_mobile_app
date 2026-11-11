@@ -703,7 +703,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
                   Loading more assets...
                 </Text>
               </View>
-            ) : null
+            ) : undefined
           }
         />
       )}
@@ -716,7 +716,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
           animationType="fade"
           onRequestClose={() => setViewerItem(null)}
         >
-          <StatusBar barStyle="light-content" backgroundColor="#060911" />
+          <StatusBar barStyle="light-content" />
           <SafeAreaView style={styles.viewerModalContainer}>
             {/* Top Bar Navigation */}
             <View style={styles.viewerHeaderBar}>

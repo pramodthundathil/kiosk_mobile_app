@@ -11,6 +11,7 @@ import {
   fetchCatalogCategories,
   fetchScreensavers,
   getCachedScreensavers,
+  distributeAndCacheScreensavers,
   fetchMediaLibraryItems,
   saveCachedMediaLibrary,
   sendKioskHeartbeat,
@@ -249,20 +250,12 @@ class KioskSyncService {
       // Ensure media cache directory exists before downloading
       await mediaCacheService.initMediaCache().catch(() => {});
 
-      // 1. Fetch screensavers for both LANDSCAPE, PORTRAIT, and general (BOTH)
-      console.log('[SyncService] 1/5 Fetching screensavers for both orientations...');
-      const [landscapeScreensavers, portraitScreensavers, allScreensavers] = await Promise.all([
-        fetchScreensavers('LANDSCAPE'),
-        fetchScreensavers('PORTRAIT'),
-        fetchScreensavers(),
-      ]);
+      // 1. Fetch all screensavers from backend API
+      console.log('[SyncService] 1/5 Fetching all latest screensavers...');
+      const allScreensavers = await fetchScreensavers();
 
       const screensaversMap = new Map<string, KioskScreensaver>();
-      [
-        ...(landscapeScreensavers || []),
-        ...(portraitScreensavers || []),
-        ...(allScreensavers || []),
-      ].forEach((ss) => {
+      (allScreensavers || []).forEach((ss) => {
         if (ss && ss.id) screensaversMap.set(String(ss.id), ss);
       });
       const totalScreensavers = screensaversMap.size;
@@ -297,100 +290,8 @@ class KioskSyncService {
         console.warn('[SyncService] Media library fetch notice:', libErr);
       }
 
-      // 5. Download and cache ALL media assets (pictures, 3D assets, videos, PDFs) into persistent local disk storage
-      console.log('[SyncService] 5/6 Downloading pictures, 3D assets and brochures to local storage...');
-      try {
-        const mediaToCache: string[] = [];
-
-        // A. Products: main image and all mediaAssets (3D models, images, videos, PDFs)
-        assignedProducts.forEach((p) => {
-          if (p.image && p.image.startsWith('http')) {
-            mediaToCache.push(p.image);
-          }
-          if (Array.isArray(p.mediaAssets)) {
-            p.mediaAssets.forEach((m) => {
-              if (m.file_url && m.file_url.startsWith('http')) {
-                mediaToCache.push(m.file_url);
-              }
-            });
-          }
-          if (p.brochureUrl && p.brochureUrl.startsWith('http')) {
-            mediaToCache.push(p.brochureUrl);
-          }
-          if (p.techSheetUrl && p.techSheetUrl.startsWith('http')) {
-            mediaToCache.push(p.techSheetUrl);
-          }
-          if (Array.isArray(p.variants)) {
-            p.variants.forEach((v) => {
-              if (v.image && v.image.startsWith('http')) {
-                mediaToCache.push(v.image);
-              }
-              if (Array.isArray(v.mediaAssets)) {
-                v.mediaAssets.forEach((vm) => {
-                  if (vm.file_url && vm.file_url.startsWith('http')) {
-                    mediaToCache.push(vm.file_url);
-                  }
-                });
-              }
-            });
-          }
-        });
-
-        // B. Media Library Assets: files and thumbnails
-        mediaLibItems.forEach((item) => {
-          if (item.file_url && item.file_url.startsWith('http')) {
-            mediaToCache.push(item.file_url);
-          }
-          if (item.thumbnail_url && item.thumbnail_url.startsWith('http')) {
-            mediaToCache.push(item.thumbnail_url);
-          }
-        });
-
-        // C. Categories and Sub-categories images
-        categories.forEach((c) => {
-          if (c.image && c.image.startsWith('http')) {
-            mediaToCache.push(c.image);
-          }
-          if (Array.isArray(c.subcategories)) {
-            c.subcategories.forEach((sc) => {
-              if (sc.image && sc.image.startsWith('http')) {
-                mediaToCache.push(sc.image);
-              }
-            });
-          }
-        });
-
-        // D. Fallback category images
-        Object.values(FALLBACK_CATEGORY_IMAGES).forEach((imgUrl) => {
-          if (imgUrl && imgUrl.startsWith('http')) {
-            mediaToCache.push(imgUrl);
-          }
-        });
-
-        // E. Screensaver images
-        screensaversMap.forEach((ss) => {
-          const img = ss.image_url || ss.image;
-          if (img && img.startsWith('http')) {
-            mediaToCache.push(img);
-          }
-        });
-
-        console.log(`[SyncService] Caching ${mediaToCache.length} total media & 3D assets to local disk...`);
-        await mediaCacheService.cacheBatchImages(mediaToCache, 4);
-
-        // Pre-warm local files into memory for instantaneous display
-        mediaToCache.forEach((url) => {
-          const localUri = mediaCacheService.resolveCachedImageUri(url);
-          if (localUri && (localUri.startsWith('file://') || localUri.startsWith('http'))) {
-            Image.prefetch(localUri).catch(() => {});
-          }
-        });
-      } catch (mediaErr) {
-        console.warn('[SyncService] Media caching notice:', mediaErr);
-      }
-
-      // 6. Save structured catalog & media library data into local storage with resolved local filesystem URIs
-      console.log('[SyncService] 6/6 Saving content with local URIs to Local Storage...');
+      // 5. Save structured catalog & media library data and screensavers into local storage IMMEDIATELY
+      console.log('[SyncService] 5/6 Saving structured data & screensavers to local storage immediately...');
       const resolvedProducts: KioskProduct[] = assignedProducts.map((p) => ({
         ...p,
         image: mediaCacheService.resolveCachedImageUri(p.image),
@@ -426,31 +327,9 @@ class KioskSyncService {
         await saveCachedMediaLibrary(resolvedMediaLibrary, mediaLibCategories);
       }
 
-      // Persist screensavers with resolved local file:// URIs into offline storage
+      // Persist and distribute screensavers immediately into offline storage partitions
       const allScreensaversList = Array.from(screensaversMap.values());
-      if (allScreensaversList.length > 0) {
-        const resolvedScreensavers: KioskScreensaver[] = allScreensaversList.map((ss) => {
-          const rawImg = ss.image_url || ss.image || '';
-          const localUri = mediaCacheService.resolveCachedImageUri(rawImg);
-          return {
-            ...ss,
-            image: localUri || rawImg,
-            image_url: localUri || rawImg,
-          };
-        });
-
-        const landscapeResolved = resolvedScreensavers.filter(
-          (s) => !s.orientation || s.orientation === 'LANDSCAPE' || s.orientation === 'BOTH'
-        );
-        const portraitResolved = resolvedScreensavers.filter(
-          (s) => !s.orientation || s.orientation === 'PORTRAIT' || s.orientation === 'BOTH'
-        );
-
-        await storageSetItem(KIOSK_SCREENSAVERS_CACHE_KEY, JSON.stringify(resolvedScreensavers));
-        await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_LANDSCAPE`, JSON.stringify(landscapeResolved));
-        await storageSetItem(`${KIOSK_SCREENSAVERS_CACHE_KEY}_PORTRAIT`, JSON.stringify(portraitResolved));
-        console.log(`[SyncService] Persisted ${resolvedScreensavers.length} screensavers to offline storage (${landscapeResolved.length} landscape, ${portraitResolved.length} portrait) with local URIs.`);
-      }
+      await distributeAndCacheScreensavers(allScreensaversList);
 
       // 6. Update local content version and last sync timestamp
       await this.setCurrentContentVersion(version);
@@ -481,8 +360,69 @@ class KioskSyncService {
 
       // 9. Notify all UI subscribers (HomeScreen, App, AttractLoop) to reload directly from local storage
       this.notifyListeners(version, stats);
-
       console.log(`[SyncService] >>> CONTENT SYNC COMPLETED SUCCESSFULLY (v${version}) <<<`);
+
+      // 10. Asynchronously download heavy media assets (3D models, videos, pictures) to offline disk in background
+      try {
+        const mediaToCache: string[] = [];
+
+        assignedProducts.forEach((p) => {
+          if (p.image && p.image.startsWith('http')) mediaToCache.push(p.image);
+          if (Array.isArray(p.mediaAssets)) {
+            p.mediaAssets.forEach((m) => {
+              if (m.file_url && m.file_url.startsWith('http')) mediaToCache.push(m.file_url);
+            });
+          }
+          if (p.brochureUrl && p.brochureUrl.startsWith('http')) mediaToCache.push(p.brochureUrl);
+          if (p.techSheetUrl && p.techSheetUrl.startsWith('http')) mediaToCache.push(p.techSheetUrl);
+          if (Array.isArray(p.variants)) {
+            p.variants.forEach((v) => {
+              if (v.image && v.image.startsWith('http')) mediaToCache.push(v.image);
+              if (Array.isArray(v.mediaAssets)) {
+                v.mediaAssets.forEach((vm) => {
+                  if (vm.file_url && vm.file_url.startsWith('http')) mediaToCache.push(vm.file_url);
+                });
+              }
+            });
+          }
+        });
+
+        mediaLibItems.forEach((item) => {
+          if (item.file_url && item.file_url.startsWith('http')) mediaToCache.push(item.file_url);
+          if (item.thumbnail_url && item.thumbnail_url.startsWith('http')) mediaToCache.push(item.thumbnail_url);
+        });
+
+        categories.forEach((c) => {
+          if (c.image && c.image.startsWith('http')) mediaToCache.push(c.image);
+          if (Array.isArray(c.subcategories)) {
+            c.subcategories.forEach((sc) => {
+              if (sc.image && sc.image.startsWith('http')) mediaToCache.push(sc.image);
+            });
+          }
+        });
+
+        screensaversMap.forEach((ss) => {
+          const img = ss.image_url || ss.image;
+          if (img && img.startsWith('http')) mediaToCache.push(img);
+        });
+
+        if (mediaToCache.length > 0) {
+          console.log(`[SyncService] Background downloading ${mediaToCache.length} media & 3D assets to local disk...`);
+          mediaCacheService.cacheBatchImages(mediaToCache, 2).then(() => {
+            // Re-distribute screensavers once downloaded to local disk so file:// URIs take effect immediately
+            if (allScreensaversList.length > 0) {
+              distributeAndCacheScreensavers(allScreensaversList).then(() => {
+                this.notifyListeners(version, stats);
+              }).catch(() => {});
+            }
+          }).catch((err) => {
+            console.warn('[SyncService] Background media caching notice:', err);
+          });
+        }
+      } catch (mediaErr) {
+        console.warn('[SyncService] Media collection notice:', mediaErr);
+      }
+
       return true;
     } catch (err) {
       console.error('[SyncService] Error during full content synchronization:', err);

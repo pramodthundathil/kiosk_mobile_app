@@ -280,7 +280,7 @@ class KioskWatchdogService : Service() {
                 val appTasks = activityManager.appTasks
                 if (appTasks != null && appTasks.isNotEmpty()) {
                     for (task in appTasks) {
-                        val taskInfo = task.taskInfo
+                        val taskInfo = task.taskInfo ?: continue
                         val topActivity = taskInfo.topActivity
                         if (topActivity != null && topActivity.packageName == packageName) {
                             if (taskInfo.isVisible) {

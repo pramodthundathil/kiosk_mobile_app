@@ -23,6 +23,8 @@ import {
   ensureKioskSessionValid,
   verifyKioskStatus,
   onKioskAuthChange,
+  ensureProductionServerUrl,
+  onServerFirstConnected,
 } from './src/services/api';
 import { mediaCacheService } from './src/services/mediaCacheService';
 import { syncService } from './src/services/syncService';
@@ -59,26 +61,29 @@ export default function App() {
     const initApp = async () => {
       const currentOrientation = responsiveMetrics.isLandscape ? 'LANDSCAPE' : 'PORTRAIT';
 
-      // 0. Initialize offline media cache storage
+      // 0. Ensure production server base URL (https://excel.byteboot.in) and initialize offline media cache storage
+      await ensureProductionServerUrl().catch(() => {});
       await mediaCacheService.initMediaCache().catch(() => {});
 
-      // 1. Immediately load local cached screensavers from disk so they are available without delay
+      // 1. Immediately load cached screensavers from local storage strictly for current orientation
       const cached = await getCachedScreensavers(currentOrientation);
       if (cached && cached.length > 0) {
         setScreensavers(cached);
-        // Pre-warm disk cache for instant display
+        console.log(`[App] Loaded ${cached.length} ${currentOrientation} screensavers from local storage.`);
+        // Pre-warm remote images for instant display
         cached.forEach((s) => {
           const uri = s.image_url || s.image;
-          if (uri && typeof uri === 'string') Image.prefetch(uri).catch(() => {});
+          if (uri && typeof uri === 'string' && uri.startsWith('http')) Image.prefetch(uri).catch(() => {});
         });
       }
 
-      // Proactively download real screensavers from backend on startup in background
-      fetchScreensavers(currentOrientation)
-        .then((latest) => {
+      // 2. Proactively sync and distribute all screensavers from https://excel.byteboot.in in background
+      fetchScreensavers()
+        .then(async () => {
+          const latest = await getCachedScreensavers(currentOrientation);
           if (latest && latest.length > 0) {
             setScreensavers(latest);
-            console.log(`[App] Synced ${latest.length} real screensavers from backend on startup.`);
+            console.log(`[App] Synced and distributed ${latest.length} ${currentOrientation} screensavers.`);
           }
         })
         .catch(() => {});
@@ -155,27 +160,46 @@ export default function App() {
   }, []);
 
   // Dynamically update screensavers from local storage cache when background synchronization completes
+  // Also auto-fetch screensavers and catalog once backend connection is established after a slow TV Wi-Fi boot
   useEffect(() => {
-    const unsubscribe = syncService.onContentSynced(() => {
-      const currentOrientation = responsiveMetrics.isLandscape ? 'LANDSCAPE' : 'PORTRAIT';
+    const currentOrientation = responsiveMetrics.isLandscape ? 'LANDSCAPE' : 'PORTRAIT';
+
+    const unsubscribeSync = syncService.onContentSynced(() => {
       getCachedScreensavers(currentOrientation).then((cached) => {
+        setScreensavers(cached || []);
         if (cached && cached.length > 0) {
-          setScreensavers(cached);
           cached.forEach((s) => {
             const uri = s.image_url || s.image;
-            if (uri) Image.prefetch(uri).catch(() => {});
+            if (uri && typeof uri === 'string' && uri.startsWith('http')) Image.prefetch(uri).catch(() => {});
           });
         }
       });
     });
-    return unsubscribe;
+
+    const unsubscribeConnected = onServerFirstConnected(() => {
+      fetchScreensavers()
+        .then(async () => {
+          const latest = await getCachedScreensavers(currentOrientation);
+          if (latest && latest.length > 0) {
+            setScreensavers(latest);
+          }
+        })
+        .catch(() => {});
+      syncService.checkAndTriggerSync().catch(() => {});
+    });
+
+    return () => {
+      unsubscribeSync();
+      unsubscribeConnected();
+    };
   }, [responsiveMetrics.isLandscape]);
 
   const handleLoginSuccess = () => {
     setAuthErrorMessage(null);
     setIsAuthenticated(true);
-    // Send immediate heartbeat update with authenticated state
+    // Send immediate heartbeat update with authenticated state and trigger immediate sync
     startHeartbeatRunner(10000);
+    syncService.performFullContentSync().catch(() => {});
   };
 
   const handleLogout = async () => {
@@ -191,7 +215,7 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KioskErrorBoundary>
         <InactivityTracker
-          inactivityTimeoutMs={30000} // Dynamic 30s inactivity triggers screensaver/ads even before login
+          inactivityTimeoutMs={32000} // Set strictly to 32s inactivity per customer requirement
           onInactivity={() => {
             if (!showSplash && !isCheckingAuth) {
               // Instantly activate screensaver using already-cached, pre-warmed slides
@@ -230,13 +254,15 @@ export default function App() {
               <KioskLoginScreen onLoginSuccess={handleLoginSuccess} initialErrorMessage={authErrorMessage} />
             )}
 
-            {/* Dynamic Screensaver Overlay (Always on top of all screens, pre-warmed for zero-latency instant display) */}
-            <AttractLoop
-              metrics={responsiveMetrics}
-              screensavers={screensavers}
-              isActive={isScreensaverActive}
-              onDismiss={() => setIsScreensaverActive(false)}
-            />
+            {/* Dynamic Screensaver Modal Overlay (Conditionally mounted when active to avoid startup GPU/memory pressure and focus conflicts) */}
+            {isScreensaverActive && (
+              <AttractLoop
+                metrics={responsiveMetrics}
+                screensavers={screensavers}
+                isActive={isScreensaverActive}
+                onDismiss={() => setIsScreensaverActive(false)}
+              />
+            )}
           </View>
         </InactivityTracker>
       </KioskErrorBoundary>
@@ -247,7 +273,10 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: '#070A11',
+    overflow: 'hidden',
   },
   loadingContainer: {
     flex: 1,
