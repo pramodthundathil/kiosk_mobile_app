@@ -145,7 +145,7 @@ export const KioskLoginScreen: React.FC<KioskLoginScreenProps> = ({ onLoginSucce
                 />
                 <View style={styles.taglineWrapper}>
                   <Image
-                    source={require('../../assets/excel_dedicated_caption.png')}
+                    source={require('../../assets/excel_dedicated_caption_gold.png')}
                     style={{ width: scaleSpacing(220), height: scaleSpacing(22), marginTop: scaleSpacing(6) }}
                     resizeMode="contain"
                   />
@@ -155,7 +155,7 @@ export const KioskLoginScreen: React.FC<KioskLoginScreenProps> = ({ onLoginSucce
                 </View>
 
                 <View style={styles.securityBadge}>
-                  <ShieldCheck size={14} color={kioskColors.lightningGold} strokeWidth={2.4} />
+                  <ShieldCheck size={14} color={kioskColors.brandGoldLight} strokeWidth={2.4} />
                   <Text style={styles.securityBadgeText}>SINCE 2006 • ISO 9001:2015 CERTIFIED</Text>
                 </View>
               </View>
@@ -328,7 +328,7 @@ export const KioskLoginScreen: React.FC<KioskLoginScreenProps> = ({ onLoginSucce
 
                 <View style={styles.taglineWrapper}>
                   <Image
-                    source={require('../../assets/excel_dedicated_caption.png')}
+                    source={require('../../assets/excel_dedicated_caption_gold.png')}
                     style={{ width: scaleSpacing(200), height: scaleSpacing(20), marginTop: scaleSpacing(4) }}
                     resizeMode="contain"
                   />
@@ -338,7 +338,7 @@ export const KioskLoginScreen: React.FC<KioskLoginScreenProps> = ({ onLoginSucce
                 </View>
 
                 <View style={styles.securityBadge}>
-                  <ShieldCheck size={14} color={kioskColors.lightningGold} strokeWidth={2.4} />
+                  <ShieldCheck size={14} color={kioskColors.brandGoldLight} strokeWidth={2.4} />
                   <Text style={styles.securityBadgeText}>SINCE 2006 • ISO 9001:2015 CERTIFIED</Text>
                 </View>
               </View>
@@ -513,7 +513,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   localStorageBtnTextCompact: {
-    color: '#0D60AE',
+    color: '#002581',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -531,7 +531,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   localStorageBtnText: {
-    color: '#0D60AE',
+    color: '#002581',
     fontSize: 13,
     fontWeight: '700',
   },
@@ -555,16 +555,20 @@ const styles = StyleSheet.create({
   /* Landscape Layout Specific Styles */
   landscapeRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     gap: 24,
   },
   landscapeLeftCol: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingRight: 16,
-    borderRightWidth: 1,
-    borderRightColor: '#E2E8F0',
+    alignSelf: 'stretch',
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    backgroundColor: kioskColors.brandNavy,
+    borderRadius: 18,
+    borderBottomWidth: 3,
+    borderBottomColor: kioskColors.brandGold,
   },
   landscapeLogoImg: {
     width: 250,
@@ -577,13 +581,13 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: 'rgba(244, 173, 33, 0.12)',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: 'rgba(244, 173, 33, 0.45)',
   },
   securityBadgeText: {
-    color: '#D97706',
+    color: kioskColors.brandGoldLight,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -635,7 +639,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   serverToggleTextCompact: {
-    color: '#0D60AE',
+    color: '#002581',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -690,6 +694,12 @@ const styles = StyleSheet.create({
   brandHeader: {
     alignItems: 'center',
     marginBottom: 20,
+    paddingHorizontal: 18,
+    paddingVertical: 22,
+    backgroundColor: kioskColors.brandNavy,
+    borderRadius: 18,
+    borderBottomWidth: 3,
+    borderBottomColor: kioskColors.brandGold,
   },
   logoImg: {
     width: 260,
@@ -709,7 +719,7 @@ const styles = StyleSheet.create({
   taglineSubText: {
     fontFamily: Platform.OS === 'ios' ? 'Helvetica Neue' : 'sans-serif',
     fontWeight: '600',
-    color: '#64748B',
+    color: 'rgba(255, 255, 255, 0.78)',
     textAlign: 'center',
     marginTop: 2,
     letterSpacing: 0.4,
@@ -741,8 +751,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   fieldLabel: {
-    fontFamily: Platform.OS === 'ios' ? 'Helvetica Neue' : 'Montserrat',
-    color: '#334155',
+        color: '#334155',
     fontWeight: '800',
     letterSpacing: 0.6,
   },
@@ -806,7 +815,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   serverToggleText: {
-    color: '#0D60AE',
+    color: '#002581',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -838,7 +847,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     overflow: 'hidden',
     marginTop: 4,
-    backgroundColor: '#1E2B58',
+    backgroundColor: '#021663',
   },
   submitGradient: {
     flexDirection: 'row',
@@ -848,8 +857,7 @@ const styles = StyleSheet.create({
     minHeight: minTouchTarget,
   },
   submitText: {
-    fontFamily: Platform.OS === 'ios' ? 'Helvetica Neue' : 'Montserrat',
-    color: '#FFFFFF',
+        color: '#FFFFFF',
     fontWeight: '900',
     letterSpacing: 1,
   },

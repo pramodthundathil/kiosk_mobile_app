@@ -426,7 +426,7 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
           ) : activeTab === 'brochure' && docAssets[0] ? (
             <View style={styles.docStageContent}>
               <View style={styles.docStageIconBox}>
-                <FileText size={scaleFont(30)} color="#0D60AE" strokeWidth={2.2} />
+                <FileText size={scaleFont(30)} color="#002581" strokeWidth={2.2} />
               </View>
               <Text style={[styles.docStageTitle, { fontSize: scaleFont(14.5) }]}>
                 Product Technical Datasheet
@@ -462,7 +462,7 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
                   activeOpacity={0.85}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
-                  <ChevronLeft size={scaleFont(16)} color="#0D60AE" strokeWidth={2.6} />
+                  <ChevronLeft size={scaleFont(16)} color="#002581" strokeWidth={2.6} />
                 </TouchableOpacity>
               )}
 
@@ -474,7 +474,7 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
                   activeOpacity={0.85}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
-                  <ChevronRight size={scaleFont(16)} color="#0D60AE" strokeWidth={2.6} />
+                  <ChevronRight size={scaleFont(16)} color="#002581" strokeWidth={2.6} />
                 </TouchableOpacity>
               )}
 
@@ -485,7 +485,7 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
                 activeOpacity={0.85}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <Maximize2 size={scaleFont(15)} color="#0D60AE" strokeWidth={2.4} />
+                <Maximize2 size={scaleFont(15)} color="#002581" strokeWidth={2.4} />
               </TouchableOpacity>
             </View>
           )}
@@ -511,7 +511,7 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
                 onPress={handleNextPhoto}
                 activeOpacity={0.85}
               >
-                <ChevronRight size={scaleFont(14)} color="#0D60AE" strokeWidth={2.6} />
+                <ChevronRight size={scaleFont(14)} color="#002581" strokeWidth={2.6} />
               </TouchableOpacity>
             </View>
           )
@@ -560,8 +560,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   pillToggleBtnActive: {
-    backgroundColor: '#0D60AE',
-    shadowColor: '#0D60AE',
+    backgroundColor: '#002581',
+    shadowColor: '#002581',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.25,
     shadowRadius: 3,
@@ -699,7 +699,7 @@ const styles = StyleSheet.create({
   },
   thumbnailCardActive: {
     borderWidth: 2,
-    borderColor: '#0D60AE',
+    borderColor: '#002581',
   },
   thumbnailImg: {
     width: '100%',
@@ -742,7 +742,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 14,
-    backgroundColor: 'rgba(13, 96, 174, 0.08)',
+    backgroundColor: 'rgba(0, 37, 129, 0.08)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 4,
@@ -761,7 +761,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     paddingHorizontal: 18,
     paddingVertical: 9,
     borderRadius: kioskRadii.md,

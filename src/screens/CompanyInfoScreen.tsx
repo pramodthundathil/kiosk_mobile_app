@@ -30,6 +30,7 @@ import { KioskScrollContainer } from '../components/KioskScrollContainer';
 import { ExcelLogoSvg, SinceLogoSvg } from '../components/SvgLogos';
 import { KioskGlobalSearchBar } from '../components/KioskGlobalSearchBar';
 import { useAppVersion } from '../hooks/useAppVersion';
+import { KioskBrandStripe } from '../components/KioskBrandStripe';
 
 interface CompanyInfoScreenProps {
   metrics: KioskResponsiveMetrics;
@@ -53,7 +54,7 @@ export const CompanyInfoScreen: React.FC<CompanyInfoScreenProps> = ({
     <View style={styles.rootContainer}>
       {/* Subtle modern background gradient */}
       <LinearGradient
-        colors={['#F8FAFC', '#F0F6FF', '#E8EFF8']}
+        colors={['#F8FAFC', '#F3F4F7', '#EBEDF1']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
@@ -64,17 +65,18 @@ export const CompanyInfoScreen: React.FC<CompanyInfoScreenProps> = ({
 
       {/* Top Header Background in Portrait Mode */}
       {!isLandscape && (
+        <>
         <LinearGradient
-          colors={['#0A4482', '#0D60AE', '#217FD9']}
+          colors={['#021663', '#002581']}
           start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0.85 }}
-          style={[styles.portraitHeaderBg, { minHeight: scaleSpacing(110) }]}
+          end={{ x: 1, y: 0 }}
+          style={[styles.portraitHeaderBg, { minHeight: scaleSpacing(92) }]}
         >
           <View style={styles.portraitHeaderTopRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <ExcelLogoSvg
-                width={scaleSpacing(screenWidth < 500 ? 125 : 185)}
-                height={scaleSpacing(screenWidth < 500 ? 34 : 50)}
+                width={Math.min(scaleSpacing(165), Math.round(screenWidth * 0.34))}
+                height={Math.min(scaleSpacing(44), Math.round(screenWidth * 0.34 * 0.265))}
               />
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(8) }}>
@@ -109,6 +111,8 @@ export const CompanyInfoScreen: React.FC<CompanyInfoScreenProps> = ({
             </View>
           </View>
         </LinearGradient>
+        <KioskBrandStripe />
+        </>
       )}
 
       {/* Expandable Search Input in Portrait */}
@@ -342,12 +346,12 @@ const styles = StyleSheet.create({
     resizeMode: 'cover',
   },
   homeBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: kioskRadii.md,
+    width: 40,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderWidth: 0,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -362,8 +366,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 24,
-    paddingBottom: 16,
+    paddingTop: 18,
+    paddingBottom: 14,
   },
   portraitLogoImg: {
     width: 175,
@@ -424,8 +428,8 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
-    height: 38,
-    borderRadius: kioskRadii.full,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
@@ -433,13 +437,13 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   portraitHeaderPillBtnText: {
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     fontWeight: '700',
     fontSize: 12,
   },
   portraitSearchBarWrapper: {
     width: '100%',
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderBottomWidth: 1,

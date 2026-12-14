@@ -22,7 +22,7 @@ const DEFAULT_CATEGORY: KioskCategory = {
   name: 'All Products',
   code: 'ALL',
   icon: 'grid',
-  color: '#0D60AE',
+  color: '#002581',
 };
 
 type KioskActivePage = 'catalog' | 'product-detail' | 'company-info' | 'media-viewer' | 'media-library';
@@ -169,6 +169,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onLogout, isScreensaverA
   };
 
   const handleBackToCatalog = () => {
+    // Clear the selection so returning to the catalog never re-opens the product drawer
+    setSelectedProduct(null);
+    setSelectedMediaAssetId(null);
     setActivePage('catalog');
   };
 

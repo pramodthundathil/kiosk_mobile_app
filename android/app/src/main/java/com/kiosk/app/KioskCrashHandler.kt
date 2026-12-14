@@ -1,11 +1,6 @@
 package com.kiosk.app
 
-import android.app.ActivityOptions
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import android.os.Process
 import android.util.Log
 
@@ -57,10 +52,14 @@ class KioskCrashHandler private constructor(private val context: Context) : Thre
             Log.i(TAG, "Initiating auto-restart sequence after crash (Crash count: $count, delay: ${delayMs}ms)...")
 
             // 1. Start isolated watchdog service (runs in separate :kiosk_watchdog process)
-            KioskWatchdogService.startWatchdog(context, "Crash recovery: ${throwable.javaClass.simpleName} - ${throwable.message}", Process.myPid())
+            KioskWatchdogService.startWatchdog(
+                context,
+                "Crash recovery: ${throwable.javaClass.simpleName} - ${throwable.message}",
+                Process.myPid()
+            )
 
             // 2. Schedule direct AlarmManager wakeup for MainActivity with BAL permission
-            scheduleAlarmRestart(delayMs)
+            KioskWatchdogService.scheduleAlarmRestart(context, delayMs, "EXTRA_RESTARTED_POST_CRASH")
 
             // 3. Launch detached background subshell as extra redundancy
             try {
@@ -68,48 +67,17 @@ class KioskCrashHandler private constructor(private val context: Context) : Thre
                 Runtime.getRuntime().exec(arrayOf("sh", "-c", restartScript))
             } catch (_: Exception) {}
 
+            // Allow asynchronous Binder IPC (startForegroundService / AlarmManager) to flush before process exit
+            try {
+                Thread.sleep(200)
+            } catch (_: InterruptedException) {}
+
         } catch (e: Exception) {
             Log.e(TAG, "Error during crash recovery orchestration", e)
         } finally {
             // Terminate the broken process immediately so Android does not show the "App has stopped" dialog
             Process.killProcess(Process.myPid())
             System.exit(10)
-        }
-    }
-
-    private fun scheduleAlarmRestart(delayMs: Long) {
-        try {
-            val intent = Intent(context, MainActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                )
-                putExtra("EXTRA_RESTARTED_POST_CRASH", true)
-            }
-
-            val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-            } else {
-                PendingIntent.FLAG_ONE_SHOT
-            }
-
-            val pendingIntent = PendingIntent.getActivity(context, 7777, intent, pendingFlags)
-
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            val triggerTime = System.currentTimeMillis() + delayMs
-
-            if (alarmManager != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
-                } else {
-                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
-                }
-                Log.i(TAG, "Scheduled AlarmManager restart in ${delayMs}ms with BAL privileges.")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to schedule AlarmManager restart", e)
         }
     }
 }

@@ -200,9 +200,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 20,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#CBD3EA',
   },
   hardwareText: {
     fontWeight: '700',

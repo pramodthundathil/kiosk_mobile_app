@@ -465,12 +465,11 @@ class KioskUpdateModule(private val reactContext: ReactApplicationContext) :
                     ).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    if (intent.resolveActivity(reactContext.packageManager) != null) {
-                        reactContext.startActivity(intent)
-                        promise.resolve(true)
-                        return
-                    }
-                    Log.w(TAG, "Overlay permission Settings activity not available on this device.")
+                    // Start directly without resolveActivity() so Android 11+ package visibility filtering
+                    // never suppresses the system "Display over other apps" screen on targetSdk 36.
+                    reactContext.startActivity(intent)
+                    promise.resolve(true)
+                    return
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to launch overlay permission Settings activity: ${e.message}")
                 }
@@ -502,20 +501,11 @@ class KioskUpdateModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun restartApp(promise: Promise) {
         try {
-            KioskWatchdogService.startWatchdog(reactContext, "Manual restartApp called")
-            val launchIntent = reactContext.packageManager.getLaunchIntentForPackage(reactContext.packageName)
-            if (launchIntent != null) {
-                launchIntent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                )
-                reactContext.startActivity(launchIntent)
-                promise.resolve(true)
-            } else {
-                promise.reject("LAUNCH_INTENT_NULL", "Could not resolve launch intent for app.")
-            }
+            val pid = android.os.Process.myPid()
+            KioskWatchdogService.startWatchdog(reactContext, "Manual restartApp called", pid)
+            KioskWatchdogService.scheduleAlarmRestart(reactContext, 600L, "EXTRA_RESTARTED_POST_CRASH")
+            KioskWatchdogService.launchMainActivityNow(reactContext, "EXTRA_RESTARTED_POST_CRASH")
+            promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("RESTART_ERROR", e.message, e)
         }

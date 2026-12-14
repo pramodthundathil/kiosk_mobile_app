@@ -99,13 +99,15 @@ export const KioskGlobalSearchBar: React.FC<KioskGlobalSearchBarProps> = ({
   const isDropdownVisible = query.trim().length > 0;
 
   return (
-    <View style={[styles.wrapper, isLandscape ? styles.wrapperLandscape : styles.wrapperPortrait]}>
+    <View style={[styles.wrapper, isLandscape ? [styles.wrapperLandscape, { width: scaleSpacing(250) }] : styles.wrapperPortrait]}>
 
       {/* Input Container */}
       <View
         style={[
           styles.searchContainer,
           isLandscape ? styles.searchContainerLandscape : styles.searchContainerPortrait,
+          { height: scaleSpacing(isLandscape ? 40 : 46), paddingHorizontal: scaleSpacing(12) },
+          isFocused && styles.searchContainerFocused,
           containerStyle,
         ]}
       >
@@ -234,8 +236,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: kioskRadii.md,
+    borderColor: kioskColors.surfaceBorder,
+    borderRadius: kioskRadii.sm,
     zIndex: 9999,
   },
   searchContainerLandscape: {
@@ -248,8 +250,12 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
     elevation: 2,
   },
+  searchContainerFocused: {
+    borderColor: kioskColors.brandGold,
+    borderWidth: 2,
+  },
   searchContainerPortrait: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
     height: 42,
     width: '100%',

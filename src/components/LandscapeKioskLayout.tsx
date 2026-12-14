@@ -51,6 +51,7 @@ import {
   getCategoryGradientColors,
   KIOSK_CARD_GRADIENT_LOCATIONS,
 } from '../utils/kioskDesignHelper';
+import { renderGridRows } from './KioskGridRows';
 
 // ── Interactive Spring Press Card ──
 const AnimatedPressableCard: React.FC<{
@@ -200,22 +201,42 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
     }
   };
 
-  const catHorizontalPadding = scaleSpacing(screenWidth >= 1200 ? 18 : 14);
+  const catHorizontalPadding = scaleSpacing(screenWidth >= 1200 ? 24 : 20);
 
-  // Card sizing in landscape: balanced, elegant, and compact
-  // Category cards and Subcategory cards share the exact same card dimensions and grid gap
-  const subCatColumns = is4K ? 4 : screenWidth >= 1200 ? 4 : 3;
-  const subCatGridGap = scaleSpacing(14);
-  const subCatAvailableWidth = Math.max(300, screenWidth - (catHorizontalPadding * 2));
-  const subCatCalculatedWidth = Math.floor((subCatAvailableWidth - ((subCatColumns - 1) * subCatGridGap)) / subCatColumns);
-  // Cap max width to 275px (350px on 4K) so cards are never overly wide or stretched
-  const subCategoryCardWidth = Math.min(is4K ? 350 : screenWidth >= 1200 ? 275 : 245, subCatCalculatedWidth);
-  const subCategoryCardHeight = Math.round(subCategoryCardWidth * 0.78);
+  // ── Chrome dimensions (scale with the panel so text never outgrows its container) ──
+  const headerHeight = scaleSpacing(60);
+  const footerHeight = scaleSpacing(34);
+  const controlHeight = scaleSpacing(40);
 
-  // Make category card size exactly match subcategory card size
-  const categoryCardWidth = subCategoryCardWidth;
-  const categoryCardHeight = subCategoryCardHeight;
-  const catGridGap = subCatGridGap;
+  // ── Adaptive card grid ──
+  // Columns are chosen from the item count so rows are always balanced
+  // (never a lone orphan card on the last row), and cards grow to use the panel.
+  const catGridGap = scaleSpacing(16);
+  const subCatGridGap = catGridGap;
+  // Measured content area (falls back to window maths before first layout). Using the real
+  // laid-out size keeps the grid exact on kiosk panels whose reported window size differs.
+  const [contentLayout, setContentLayout] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const contentWidth = contentLayout.w > 0 ? contentLayout.w : screenWidth;
+  const contentHeight = contentLayout.h > 0 ? contentLayout.h : screenHeight - headerHeight - footerHeight;
+  // 2dp safety margin absorbs any remaining sub-pixel rounding.
+  const gridMaxWidth = Math.min(contentWidth - catHorizontalPadding * 2 - 2, scaleSpacing(1240));
+  const gridAvailableHeight = contentHeight - scaleSpacing(120);
+
+  const computeGrid = (count: number) => {
+    const maxCols = is4K || screenWidth >= 1500 ? 5 : 4;
+    let cols: number;
+    if (count <= maxCols) cols = Math.max(1, count);
+    else if (count <= 6) cols = 3;
+    else if (count % 4 === 0 || count === 7) cols = 4;
+    else cols = maxCols;
+    const rows = Math.ceil(Math.max(1, count) / cols);
+    const width = Math.floor((gridMaxWidth - (cols - 1) * catGridGap) / cols);
+    // Single-row layouts get tall, poster-like tiles; multi-row layouts get landscape tiles.
+    const idealHeight = Math.round(width * (rows === 1 ? (cols <= 2 ? 0.62 : cols === 3 ? 0.95 : 1.2) : 0.7));
+    const fitHeight = Math.floor((gridAvailableHeight - (Math.min(rows, 2) - 1) * catGridGap) / Math.min(rows, 2));
+    const height = Math.max(scaleSpacing(150), Math.min(idealHeight, fitHeight));
+    return { cols, width, height, gridWidth: cols * width + (cols - 1) * catGridGap, rows };
+  };
 
   // Active category for home → product list navigation
   const [activeCategory, setActiveCategory] = useState<string | null>(
@@ -435,6 +456,20 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
 
   const displayCategories = categories.filter((c) => c.id !== 'all');
 
+  const catGrid = computeGrid(displayCategories.length);
+  const subCatGrid = computeGrid(activeCategoryObj?.subcategories?.length ?? 0);
+  const categoryCardWidth = catGrid.width;
+  const categoryCardHeight = catGrid.height;
+  const subCategoryCardWidth = subCatGrid.width;
+  const subCategoryCardHeight = subCatGrid.height;
+
+  // Product grid: evenly filled rows of equal-width cards
+  const productGridGap = scaleSpacing(14);
+  const productGridWidth = Math.min(contentWidth - scaleSpacing(16) * 2 - 2, scaleSpacing(1400));
+  const productCols = Math.max(2, Math.floor((productGridWidth + productGridGap) / (scaleSpacing(168) + productGridGap)));
+  const productCardWidth = Math.floor((productGridWidth - (productCols - 1) * productGridGap) / productCols);
+  const productCardHeight = Math.round(productCardWidth * 1.18);
+
   return (
     <View style={styles.rootContainer}>
       {/* Interactive Digital Whiteboard Modal */}
@@ -443,21 +478,21 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
       {/* ── MAIN VIEW: Header + Content + Footer ── */}
       <View style={styles.rightPanel}>
 
-        {/* TOP HEADER WITH GRADIENT BLUE BACKGROUND */}
+        {/* TOP HEADER — Excel brand navy with gold signature stripe */}
         <LinearGradient
-          colors={['#0A4482', '#0D60AE', '#217FD9']}
+          colors={['#021663', '#002581']}
           start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0.8 }}
-          style={styles.topHeader}
+          end={{ x: 1, y: 0 }}
+          style={[styles.topHeader, { height: headerHeight, paddingHorizontal: catHorizontalPadding }]}
         >
           <View style={styles.logoSection}>
             <ExcelLogoSvg
-              width={scaleSpacing(152)}
-              height={scaleSpacing(40)}
+              width={scaleSpacing(160)}
+              height={scaleSpacing(42)}
             />
           </View>
 
-          <View style={styles.headerRight}>
+          <View style={[styles.headerRight, { gap: scaleSpacing(10) }]}>
             {/* Standardized Home Button */}
             <AnimatedButton
               activeOpacity={0.88}
@@ -465,9 +500,9 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                 setActiveCategory(null);
                 onSelectCategory('all');
               }}
-              style={styles.homeBtn}
+              style={[styles.homeBtn, { width: controlHeight, height: controlHeight }]}
             >
-              <Home size={18} color={kioskColors.accentBlue} strokeWidth={2.4} />
+              <Home size={scaleFont(18)} color={kioskColors.accentBlue} strokeWidth={2.2} />
             </AnimatedButton>
 
             {/* Standardized Global Search Bar */}
@@ -490,17 +525,29 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
             <AnimatedButton
               activeOpacity={0.88}
               onPress={() => setIsWhiteboardOpen(true)}
-              style={styles.whiteboardBtn}
+              style={[styles.whiteboardBtn, { height: controlHeight, paddingHorizontal: scaleSpacing(16) }]}
             >
-              <Edit3 size={scaleFont(14)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
+              <Edit3 size={scaleFont(15)} color={kioskColors.accentBlue} strokeWidth={kioskIcons.strokeWidth} />
               <Text style={[styles.whiteboardBtnText, { fontSize: scaleFont(13) }]} {...crispTextProps}>Whiteboard</Text>
             </AnimatedButton>
 
           </View>
         </LinearGradient>
+        <LinearGradient
+          colors={['#B9780C', '#F4AD21', '#FFBE55', '#F4AD21']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{ height: scaleSpacing(3) }}
+        />
 
         {/* MAIN CONTENT AREA */}
         <Animated.View
+          onLayout={(e) => {
+            const { width, height } = e.nativeEvent.layout;
+            if (Math.abs(width - contentLayout.w) > 0.5 || Math.abs(height - contentLayout.h) > 0.5) {
+              setContentLayout({ w: width, h: height });
+            }
+          }}
           style={[
             styles.contentArea,
             {
@@ -516,63 +563,58 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
             },
           ]}
         >
-          {/* Subtle modern background gradient */}
-          <LinearGradient
-            colors={['#F8FAFC', '#F0F6FF', '#E8EFF8']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
+          {/* Clean neutral canvas (matches excelearthings.com grey) */}
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: kioskColors.background }]} />
 
           {/* ── VIEW 1: CATEGORY SELECTION SCREEN ── */}
           {!activeCategory && !searchQuery.trim() ? (
             <KioskScrollContainer
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={[styles.categoryHomeContent, { paddingHorizontal: catHorizontalPadding }]}
+              contentContainerStyle={[styles.categoryHomeContent, { paddingHorizontal: catHorizontalPadding, paddingVertical: scaleSpacing(18) }]}
             >
-              <View style={styles.sectionHeadRow}>
-                <View style={styles.sectionHeadLeft}>
-                  <Text style={[styles.sectionTitle, { fontSize: scaleFont(is4K ? 17 : 14.5) }]} {...crispTextProps}>Product Categories</Text>
+              <View style={[styles.sectionHeadRow, { width: catGrid.gridWidth, marginBottom: scaleSpacing(14) }]}>
+                <View style={[styles.sectionHeadLeft, { gap: scaleSpacing(10) }]}>
+                  <View style={[styles.sectionAccentBar, { height: scaleSpacing(30), width: scaleSpacing(4) }]} />
+                  <View>
+                    <Text style={[styles.sectionEyebrow, { fontSize: scaleFont(10.5) }]} {...crispTextProps}>EXCEL EARTHINGS · SINCE 2006</Text>
+                    <Text style={[styles.sectionTitle, { fontSize: scaleFont(is4K ? 20 : 18) }]} {...crispTextProps}>Product Categories</Text>
+                  </View>
                 </View>
 
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(10) }}>
-                  {products.length > 0 && (
-                    <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-                      <TouchableOpacity
-                        activeOpacity={0.85}
-                        onPress={() => {
-                          setActiveCategory('all');
-                          onSelectCategory('all');
-                        }}
-                        style={styles.viewAllAssignedBtn}
-                      >
-                        <Zap size={scaleFont(12)} color="#FFFFFF" strokeWidth={2.4} />
-                        <Text style={[styles.viewAllAssignedBtnText, { fontSize: scaleFont(is4K ? 13 : 11.5) }]} {...crispTextProps}>
-                          All Products
-                        </Text>
-                        <ChevronRight size={scaleFont(12)} color="#FFFFFF" strokeWidth={2.4} />
-                      </TouchableOpacity>
-                    </Animated.View>
-                  )}
-
                   {onOpenLibrary && (
                     <TouchableOpacity
                       activeOpacity={0.85}
                       onPress={onOpenLibrary}
-                      style={[styles.viewAllAssignedBtn, { backgroundColor: '#7C3AED' }]}
+                      style={[styles.secondaryCtaBtn, { height: controlHeight, paddingHorizontal: scaleSpacing(16), gap: scaleSpacing(7) }]}
                     >
-                      <Layers size={scaleFont(12)} color="#FFFFFF" strokeWidth={2.4} />
-                      <Text style={[styles.viewAllAssignedBtnText, { fontSize: scaleFont(is4K ? 13 : 11.5) }]} {...crispTextProps}>
+                      <Layers size={scaleFont(14)} color={kioskColors.accentBlue} strokeWidth={2.2} />
+                      <Text style={[styles.secondaryCtaBtnText, { fontSize: scaleFont(12.5) }]} {...crispTextProps}>
                         Media Library
                       </Text>
-                      <ChevronRight size={scaleFont(12)} color="#FFFFFF" strokeWidth={2.4} />
+                    </TouchableOpacity>
+                  )}
+
+                  {products.length > 0 && (
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setActiveCategory('all');
+                        onSelectCategory('all');
+                      }}
+                      style={[styles.viewAllAssignedBtn, { height: controlHeight, paddingHorizontal: scaleSpacing(18), gap: scaleSpacing(7) }]}
+                    >
+                      <Text style={[styles.viewAllAssignedBtnText, { fontSize: scaleFont(12.5) }]} {...crispTextProps}>
+                        View All Products
+                      </Text>
+                      <ChevronRight size={scaleFont(14)} color="#FFFFFF" strokeWidth={2.4} />
                     </TouchableOpacity>
                   )}
                 </View>
               </View>
 
-              <View style={[styles.categoryGrid, { gap: catGridGap, justifyContent: 'center', alignItems: 'center' }]}>
-                {displayCategories.map((cat, idx) => {
+              <View style={[styles.categoryGrid, { width: catGrid.gridWidth, flexDirection: 'column', flexWrap: 'nowrap', rowGap: catGridGap, columnGap: 0, justifyContent: 'flex-start', alignItems: 'flex-start' }]}>
+                {renderGridRows(displayCategories.map((cat, idx) => {
                   const catProdCount = products.filter((p) => {
                     const catTarget = (cat.id || cat.code || cat.name).toLowerCase();
                     return (
@@ -584,7 +626,6 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                     );
                   }).length;
                   const imageUrl = resolveCategoryThumbnail(cat);
-                  const description = resolveCategoryDescription(cat);
                   const isCardSelected = activeCategory === cat.id;
 
                   return (
@@ -625,28 +666,37 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                             style={styles.cardGradientOverlay}
                           >
                             {/* 4. Writing of the category on top of the gradient */}
-                            <View style={styles.cardBottomWriting}>
+                            <View style={[styles.cardBottomWriting, { padding: scaleSpacing(16), paddingTop: scaleSpacing(10) }]}>
                               <View style={styles.cardBottomTextCol}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: scaleSpacing(8) }}>
+                                  <View style={[styles.cardGoldRule, { width: scaleSpacing(26), height: scaleSpacing(3) }]} />
+                                  <View
+                                    style={[
+                                      styles.cardBottomArrowCircle,
+                                      { width: scaleSpacing(30), height: scaleSpacing(30), borderRadius: scaleSpacing(15) },
+                                      active && styles.cardBottomArrowCircleActive,
+                                    ]}
+                                  >
+                                    <ChevronRight
+                                      size={scaleFont(15)}
+                                      color={active ? kioskColors.brandNavy : '#FFFFFF'}
+                                      strokeWidth={2.6}
+                                    />
+                                  </View>
+                                </View>
                                 <Text
                                   numberOfLines={2}
                                   style={[
                                     styles.cardBottomTitle,
                                     {
-                                      fontSize: scaleFont(is4K ? 17 : screenWidth >= 1200 ? 14 : 13),
-                                      lineHeight: scaleFont(is4K ? 22 : screenWidth >= 1200 ? 18 : 17),
+                                      fontSize: scaleFont(categoryCardWidth > 260 ? 18 : 16),
+                                      lineHeight: scaleFont(categoryCardWidth > 260 ? 23 : 20.5),
                                     },
                                   ]}
                                   {...crispTextProps}
                                 >
                                   {cat.name}
                                 </Text>
-                              </View>
-                              <View style={[styles.cardBottomArrowCircle, active && styles.cardBottomArrowCircleActive]}>
-                                <ChevronRight
-                                  size={scaleFont(is4K ? 16 : 13)}
-                                  color={active ? kioskColors.brandNavy : '#FFFFFF'}
-                                  strokeWidth={2.6}
-                                />
                               </View>
                             </View>
                           </LinearGradient>
@@ -657,17 +707,17 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                       )}
                     </AnimatedPressableCard>
                   );
-                })}
+                }) ?? [], catGrid.cols, catGridGap, 'cat')}
               </View>
             </KioskScrollContainer>
           ) : activeCategory && activeCategory !== 'all' && !activeSubCategory && !searchQuery.trim() && (activeCategoryObj?.subcategories?.length ?? 0) > 0 ? (
             /* ── VIEW 2: SUB-CATEGORY SELECTION SCREEN ── */
             <KioskScrollContainer
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={[styles.categoryHomeContent, { paddingHorizontal: catHorizontalPadding }]}
+              contentContainerStyle={[styles.categoryHomeContent, { paddingHorizontal: catHorizontalPadding, paddingVertical: scaleSpacing(18) }]}
             >
-              <View style={styles.sectionHeadRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={[styles.sectionHeadRow, { width: subCatGrid.gridWidth, marginBottom: scaleSpacing(14) }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(14), flexShrink: 1 }}>
                   <KioskBackButton
                     onPress={() => {
                       setActiveCategory(null);
@@ -676,14 +726,13 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                     }}
                     label="Categories"
                   />
-                  <View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={[styles.sectionTitle, { fontSize: scaleFont(is4K ? 17 : 14.5) }]} {...crispTextProps}>
-                        {activeCategoryObj?.name}
-                      </Text>
-                    </View>
-                    <Text style={{ fontSize: scaleFont(is4K ? 12 : 10.5), color: kioskColors.textSecondary, marginTop: 1 }}>
-                      Select a product category to explore specialized components
+                  <View style={[styles.sectionAccentBar, { height: scaleSpacing(30), width: scaleSpacing(4) }]} />
+                  <View style={{ flexShrink: 1 }}>
+                    <Text numberOfLines={1} style={[styles.sectionTitle, { fontSize: scaleFont(is4K ? 20 : 18) }]} {...crispTextProps}>
+                      {activeCategoryObj?.name}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: scaleFont(11), color: kioskColors.textMuted, marginTop: 2 }} {...crispTextProps}>
+                      Select a product range to explore specialised components
                     </Text>
                   </View>
                 </View>
@@ -694,19 +743,18 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                     onPress={() => {
                       setActiveSubCategory('all');
                     }}
-                    style={styles.viewAllAssignedBtn}
+                    style={[styles.viewAllAssignedBtn, { height: controlHeight, paddingHorizontal: scaleSpacing(18), gap: scaleSpacing(7) }]}
                   >
-                    <Zap size={scaleFont(12)} color="#FFFFFF" strokeWidth={2.4} />
-                    <Text style={[styles.viewAllAssignedBtnText, { fontSize: scaleFont(is4K ? 13 : 11.5) }]} {...crispTextProps}>
-                      All {activeCategoryObj?.name} Products
+                    <Text numberOfLines={1} style={[styles.viewAllAssignedBtnText, { fontSize: scaleFont(12.5) }]} {...crispTextProps}>
+                      View All {activeCategoryObj?.name}
                     </Text>
-                    <ChevronRight size={scaleFont(12)} color="#FFFFFF" strokeWidth={2.4} />
+                    <ChevronRight size={scaleFont(14)} color="#FFFFFF" strokeWidth={2.4} />
                   </TouchableOpacity>
                 )}
               </View>
 
-              <View style={[styles.categoryGrid, { gap: subCatGridGap, justifyContent: 'center', alignItems: 'center' }]}>
-                {activeCategoryObj?.subcategories?.map((subCat, idx) => {
+              <View style={[styles.categoryGrid, { width: subCatGrid.gridWidth, flexDirection: 'column', flexWrap: 'nowrap', rowGap: subCatGridGap, columnGap: 0, justifyContent: 'flex-start', alignItems: 'flex-start' }]}>
+                {renderGridRows(activeCategoryObj?.subcategories?.map((subCat, idx) => {
                   const subCatProdCount = products.filter((p) => {
                     const target = (subCat.id || subCat.code || subCat.name).toLowerCase();
                     return (
@@ -754,20 +802,18 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                           {active && <View style={styles.cardActivePhotoOverlay} />}
 
                           {/* 3. Bottom Solid/Gradient Strip for Razor-Sharp High-Contrast Typography */}
-                          <LinearGradient
-                            colors={['#0F1D36', '#081120']}
-                            style={styles.subCatBottomBar}
-                          >
-                            {/* 4. Writing of the subcategory on top of the dark bar */}
-                            <View style={styles.subCatBottomWriting}>
+                          <View style={styles.subCatBottomBar}>
+                            {/* 4. Navy title on a clean white caption with gold rule */}
+                            <View style={[styles.subCatBottomWriting, { paddingHorizontal: scaleSpacing(14), paddingVertical: scaleSpacing(12) }]}>
                               <View style={styles.cardBottomTextCol}>
+                                <View style={[styles.cardGoldRule, { width: scaleSpacing(22), height: scaleSpacing(3), marginBottom: scaleSpacing(6) }]} />
                                 <Text
                                   numberOfLines={2}
                                   style={[
                                     styles.subCatCardTitle,
                                     {
-                                      fontSize: scaleFont(is4K ? 15.5 : screenWidth >= 1200 ? 13 : 12),
-                                      lineHeight: scaleFont(is4K ? 20 : screenWidth >= 1200 ? 17 : 16),
+                                      fontSize: scaleFont(subCategoryCardWidth > 260 ? 15 : 14),
+                                      lineHeight: scaleFont(subCategoryCardWidth > 260 ? 19.5 : 18.5),
                                     },
                                   ]}
                                   {...crispTextProps}
@@ -775,15 +821,21 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                                   {subCat.name}
                                 </Text>
                               </View>
-                              <View style={[styles.cardBottomArrowCircle, active && styles.cardBottomArrowCircleActive]}>
+                              <View
+                                style={[
+                                  styles.subCatArrowCircle,
+                                  { width: scaleSpacing(30), height: scaleSpacing(30), borderRadius: scaleSpacing(15) },
+                                  active && { backgroundColor: kioskColors.brandGold },
+                                ]}
+                              >
                                 <ChevronRight
-                                  size={scaleFont(is4K ? 13 : 11)}
+                                  size={scaleFont(14)}
                                   color={active ? kioskColors.brandNavy : '#FFFFFF'}
                                   strokeWidth={2.6}
                                 />
                               </View>
                             </View>
-                          </LinearGradient>
+                          </View>
 
                           {/* 5. Active highlight border */}
                           {active && <View style={styles.cardActiveGlowBorder} />}
@@ -791,7 +843,7 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                       )}
                     </AnimatedPressableCard>
                   );
-                })}
+                }) ?? [], subCatGrid.cols, subCatGridGap, 'sub')}
               </View>
             </KioskScrollContainer>
           ) : (
@@ -948,8 +1000,8 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.productHomeContent}
               >
-                <View style={styles.productGrid}>
-                  {filteredProducts.map((item, idx) => {
+                <View style={[styles.productGrid, { width: productGridWidth, flexDirection: 'column', flexWrap: 'nowrap', rowGap: productGridGap, columnGap: 0, justifyContent: 'flex-start' }]}>
+                  {renderGridRows(filteredProducts.map((item, idx) => {
                     const combo = getColorCombo(item.id || item.name, idx);
                     return (
                       <AnimatedPressableCard
@@ -960,8 +1012,8 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                         style={[
                           styles.productCard,
                           {
-                            width: is4K ? 250 : screenWidth >= 1200 ? 200 : 185,
-                            minHeight: is4K ? 250 : 205,
+                            width: productCardWidth,
+                            height: productCardHeight,
                             backgroundColor: combo.bg,
                             borderColor: combo.borderColor,
                           },
@@ -988,8 +1040,8 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                                 styles.productCardTitle,
                                 {
                                   color: combo.textColor,
-                                  fontSize: scaleFont(is4K ? 15 : 12.5),
-                                  lineHeight: Math.round(scaleFont(is4K ? 15 : 12.5) * 1.32),
+                                  fontSize: scaleFont(13),
+                                  lineHeight: Math.round(scaleFont(13) * 1.3),
                                 },
                               ]}
                               {...crispTextProps}
@@ -997,13 +1049,13 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                               {item.name}
                             </Text>
                           </View>
-                          <View style={[styles.arrowCircle, { backgroundColor: combo.arrowBg }]}>
-                            <ChevronRight size={scaleFont(12)} color="#FFFFFF" strokeWidth={2.6} />
+                          <View style={[styles.arrowCircle, { backgroundColor: combo.arrowBg, width: scaleSpacing(26), height: scaleSpacing(26), borderRadius: scaleSpacing(13) }]}>
+                            <ChevronRight size={scaleFont(13)} color="#FFFFFF" strokeWidth={2.6} />
                           </View>
                         </View>
                       </AnimatedPressableCard>
                     );
-                  })}
+                  }) ?? [], productCols, productGridGap, 'prod')}
                   {filteredProducts.length === 0 && (
                     <View style={styles.emptyState}>
                       <Text style={[styles.emptyStateText, { fontSize: scaleFont(14) }]} {...crispTextProps}>No products found matching this filter</Text>
@@ -1016,8 +1068,13 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
         </Animated.View>
 
         {/* BOTTOM FOOTER */}
-        <View style={styles.bottomFooter}>
-          <View style={{ flex: 1 }} />
+        <View style={[styles.bottomFooter, { height: footerHeight, paddingHorizontal: catHorizontalPadding }]}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: scaleSpacing(8) }}>
+            <View style={[styles.footerBrandDot, { width: scaleSpacing(6), height: scaleSpacing(6), borderRadius: scaleSpacing(3) }]} />
+            <Text numberOfLines={1} style={[styles.footerBrandText, { fontSize: scaleFont(11) }]} {...crispTextProps}>
+              Excel Earthings Pvt. Ltd.  ·  Earthing & Lightning Protection Solutions
+            </Text>
+          </View>
 
           {/* Right side of screen: Date + App Version */}
           <View style={styles.footerRightRow}>
@@ -1043,7 +1100,7 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
       </View>
 
       {/* ── PRODUCT DETAIL SIDE DRAWER MODAL ── */}
-      <Modal
+      <Modal supportedOrientations={['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right']}
         visible={!!selectedProductDetail}
         transparent
         animationType="none"
@@ -1080,14 +1137,14 @@ export const LandscapeKioskLayout: React.FC<LandscapeKioskLayoutProps> = ({
                         </Text>
                       </View>
                       {(selectedProductDetail.subCategoryName || activeSubCategoryObj?.name) && (
-                        <View style={[styles.drawerCategoryBadge, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}>
-                          <Text style={[styles.drawerCategoryBadgeText, { color: '#16A34A', fontSize: scaleFont(11.5) }]} {...crispTextProps}>
+                        <View style={[styles.drawerCategoryBadge, { backgroundColor: kioskColors.lightningGoldLight, borderColor: '#F6D58E' }]}>
+                          <Text style={[styles.drawerCategoryBadgeText, { color: '#8A5A06', fontSize: scaleFont(11.5) }]} {...crispTextProps}>
                             {selectedProductDetail.subCategoryName || activeSubCategoryObj?.name}
                           </Text>
                         </View>
                       )}
                     </View>
-                    <Text numberOfLines={1} style={[styles.drawerHeaderTitle, { fontSize: scaleFont(15) }]} {...crispTextProps}>
+                    <Text numberOfLines={1} style={[styles.drawerHeaderTitle, { fontSize: scaleFont(16) }]} {...crispTextProps}>
                       {selectedProductDetail.name}
                     </Text>
                   </View>
@@ -1283,7 +1340,7 @@ const styles = StyleSheet.create({
     height: 52,
     zIndex: 1000,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+    borderBottomColor: 'transparent',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
@@ -1311,10 +1368,10 @@ const styles = StyleSheet.create({
   homeBtn: {
     width: 38,
     height: 38,
-    borderRadius: kioskRadii.md,
+    borderRadius: kioskRadii.sm,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderWidth: 0,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -1357,7 +1414,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 13,
     height: 36,
-    borderRadius: kioskRadii.md,
+    borderRadius: kioskRadii.sm,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
@@ -1365,7 +1422,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   whiteboardBtnText: {
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     fontSize: 13,
     fontWeight: '700',
     includeFontPadding: false,
@@ -1422,28 +1479,56 @@ const styles = StyleSheet.create({
   viewAllAssignedBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#0D60AE',
+    backgroundColor: kioskColors.brandNavy,
     paddingHorizontal: 14,
     paddingVertical: 7,
-    borderRadius: kioskRadii.full,
-    shadowColor: '#0D60AE',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    borderRadius: kioskRadii.sm,
+    shadowColor: kioskColors.brandNavy,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
     elevation: 3,
   },
   viewAllAssignedBtnText: {
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13,
+    letterSpacing: 0.2,
+    includeFontPadding: false,
+  },
+  secondaryCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: kioskRadii.sm,
+    borderWidth: 1.5,
+    borderColor: kioskColors.accentBlueBorder,
+  },
+  secondaryCtaBtnText: {
+    color: kioskColors.brandNavy,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    includeFontPadding: false,
+  },
+  sectionAccentBar: {
+    backgroundColor: kioskColors.brandGold,
+    borderRadius: 2,
+  },
+  sectionEyebrow: {
+    color: kioskColors.brandGoldDeep,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    marginBottom: 2,
     includeFontPadding: false,
   },
   sectionTitle: {
     fontWeight: '800',
     fontSize: 16,
-    color: kioskColors.textPrimary,
-    letterSpacing: -0.2,
+    color: kioskColors.brandNavy,
+    letterSpacing: -0.3,
     includeFontPadding: false,
   },
   sectionBadge: {
@@ -1470,7 +1555,7 @@ const styles = StyleSheet.create({
   },
   // Redesigned Category Cards: Full-bleed photo, bottom scattered gradient, bold writing on top
   categoryCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: kioskColors.brandNavy,
     borderRadius: 14,
     borderWidth: 0,
     overflow: 'hidden',
@@ -1485,7 +1570,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     position: 'relative',
-    backgroundColor: '#0F172A',
+    backgroundColor: kioskColors.brandNavy,
     overflow: 'hidden',
     borderRadius: 14,
     padding: 0,
@@ -1496,7 +1581,7 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: kioskColors.surfaceBorder,
     borderRadius: 14,
     overflow: 'hidden',
   },
@@ -1514,11 +1599,26 @@ const styles = StyleSheet.create({
   },
   subCatBottomBar: {
     width: '100%',
-    paddingTop: 4,
-    paddingBottom: 3,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: kioskColors.surfaceBorder,
     borderBottomLeftRadius: 14,
     borderBottomRightRadius: 14,
     zIndex: 3,
+  },
+  subCatArrowCircle: {
+    backgroundColor: kioskColors.accentBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardGoldRule: {
+    backgroundColor: kioskColors.brandGold,
+    borderRadius: 2,
+  },
+  cardBottomDesc: {
+    color: 'rgba(255, 255, 255, 0.82)',
+    fontWeight: '500',
+    includeFontPadding: false,
   },
   subCatBottomWriting: {
     width: '100%',
@@ -1530,7 +1630,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   subCatCardTitle: {
-    color: '#FFFFFF',
+    color: kioskColors.brandNavy,
     fontWeight: '700',
     letterSpacing: -0.15,
     includeFontPadding: false,
@@ -1594,8 +1694,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   cardBottomArrowCircleActive: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#FFFFFF',
+    backgroundColor: kioskColors.brandGold,
+    borderColor: kioskColors.brandGold,
   },
   cardActiveGlowBorder: {
     position: 'absolute',
@@ -1603,14 +1703,14 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderWidth: 2,
-    borderColor: '#38BDF8',
+    borderWidth: 3,
+    borderColor: '#F4AD21',
     borderRadius: 14,
     zIndex: 10,
     pointerEvents: 'none',
   },
   cardArrowCircleActive: {
-    backgroundColor: '#0284C7',
+    backgroundColor: '#002581',
     transform: [{ scale: 1.08 }],
   },
   categoryImgContainer: {
@@ -1629,7 +1729,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1699,8 +1799,8 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   quickFilterPillActive: {
-    backgroundColor: '#0D60AE',
-    borderColor: '#0D60AE',
+    backgroundColor: kioskColors.brandNavy,
+    borderColor: kioskColors.brandNavy,
   },
   quickFilterText: {
     color: '#334155',
@@ -1783,7 +1883,7 @@ const styles = StyleSheet.create({
     borderRadius: kioskRadii.md,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: kioskColors.surfaceBorder,
     minHeight: 205,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
@@ -1862,15 +1962,15 @@ const styles = StyleSheet.create({
     marginTop: 3,
     paddingHorizontal: 5,
     paddingVertical: 1.5,
-    backgroundColor: 'rgba(13, 96, 174, 0.08)',
+    backgroundColor: 'rgba(0, 37, 129, 0.08)',
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(13, 96, 174, 0.15)',
+    borderColor: 'rgba(0, 37, 129, 0.15)',
     alignSelf: 'flex-start',
     maxWidth: '100%',
   },
   cardVariantsText: {
-    color: '#0D60AE',
+    color: '#002581',
     fontWeight: '600',
     includeFontPadding: false,
   },
@@ -1903,12 +2003,21 @@ const styles = StyleSheet.create({
   bottomFooter: {
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+    borderTopColor: kioskColors.surfaceBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     height: 32,
+  },
+  footerBrandDot: {
+    backgroundColor: kioskColors.brandGold,
+  },
+  footerBrandText: {
+    color: kioskColors.textMuted,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+    includeFontPadding: false,
   },
   footerRightRow: {
     flexDirection: 'row',
@@ -2008,9 +2117,9 @@ const styles = StyleSheet.create({
     minHeight: 50,
   },
   sideDrawerHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 4,
     flex: 1,
     paddingRight: 8,
   },
@@ -2032,8 +2141,8 @@ const styles = StyleSheet.create({
   drawerHeaderTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: kioskColors.textPrimary,
-    flex: 1,
+    color: kioskColors.brandNavy,
+    alignSelf: 'stretch',
     letterSpacing: -0.2,
     includeFontPadding: false,
   },
@@ -2155,9 +2264,9 @@ const styles = StyleSheet.create({
     height: 36,
     paddingHorizontal: 14,
     borderRadius: kioskRadii.sm,
-    backgroundColor: '#0284C7',
+    backgroundColor: '#002581',
     borderWidth: 1,
-    borderColor: '#38BDF8',
+    borderColor: '#F4AD21',
     ...kioskShadows.subtle,
   },
   drawer3DBtnText: {
@@ -2174,9 +2283,9 @@ const styles = StyleSheet.create({
     height: 36,
     paddingHorizontal: 14,
     borderRadius: kioskRadii.sm,
-    backgroundColor: '#E11D48',
+    backgroundColor: '#C8102E',
     borderWidth: 1,
-    borderColor: '#FB7185',
+    borderColor: '#E86A7C',
   },
   drawerVideoBtnText: {
     color: '#FFFFFF',
@@ -2191,16 +2300,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: '#F0F9FF',
+    backgroundColor: '#EEF1F8',
     paddingHorizontal: 7,
     paddingVertical: 2.5,
     borderRadius: kioskRadii.xs,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.5)',
+    borderColor: 'rgba(244, 173, 33, 0.5)',
     zIndex: 5,
   },
   card3DBadgeText: {
-    color: '#0284C7',
+    color: '#002581',
     fontSize: 10,
     fontWeight: '800',
   },
@@ -2216,11 +2325,11 @@ const styles = StyleSheet.create({
     paddingVertical: 2.5,
     borderRadius: kioskRadii.xs,
     borderWidth: 1,
-    borderColor: 'rgba(251, 113, 133, 0.5)',
+    borderColor: 'rgba(232, 106, 124, 0.5)',
     zIndex: 5,
   },
   cardVideoBadgeText: {
-    color: '#E11D48',
+    color: '#C8102E',
     fontSize: 10,
     fontWeight: '800',
   },

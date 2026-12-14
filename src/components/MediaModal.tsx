@@ -83,19 +83,19 @@ export const MediaModal: React.FC<MediaModalProps> = ({
   const getAssetBadgeIcon = () => {
     switch (assetType) {
       case 'THREE_D':
-        return <Box size={scaleFont(16)} color="#93C5FD" strokeWidth={2.4} />;
+        return <Box size={scaleFont(16)} color="#9DABD6" strokeWidth={2.4} />;
       case 'VIDEO':
         return <Video size={scaleFont(16)} color="#FCA5A5" strokeWidth={2.4} />;
       case 'PDF_BROCHURE':
       case 'TECH_SHEET':
         return <FileText size={scaleFont(16)} color="#6EE7B7" strokeWidth={2.4} />;
       default:
-        return <FileText size={scaleFont(16)} color="#93C5FD" strokeWidth={2.4} />;
+        return <FileText size={scaleFont(16)} color="#9DABD6" strokeWidth={2.4} />;
     }
   };
 
   return (
-    <Modal
+    <Modal supportedOrientations={['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right']}
       visible={visible}
       transparent={true}
       animationType="fade"
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   productSub: {
-    color: '#93C5FD',
+    color: '#9DABD6',
     marginTop: 2,
     fontWeight: '500',
   },
@@ -310,9 +310,9 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 16,
-    backgroundColor: 'rgba(13, 96, 174, 0.08)',
+    backgroundColor: 'rgba(0, 37, 129, 0.08)',
     borderWidth: 1.5,
-    borderColor: 'rgba(13, 96, 174, 0.2)',
+    borderColor: 'rgba(0, 37, 129, 0.2)',
     justifyContent: 'center',
     alignItems: 'center',
   },

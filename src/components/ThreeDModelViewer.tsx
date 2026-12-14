@@ -149,7 +149,7 @@ export const LegacyThreeDModelViewer: React.FC<ThreeDModelViewerProps> = ({
       height: 100%;
       --poster-color: transparent;
       outline: none;
-      --progress-bar-color: #0D60AE;
+      --progress-bar-color: #002581;
       --progress-bar-height: 3px;
     }
   </style>
@@ -326,7 +326,7 @@ export const LegacyThreeDModelViewer: React.FC<ThreeDModelViewerProps> = ({
         {isPreparingModel ? (
           <View style={styles.loadingOverlay}>
             <View style={styles.loadingCard}>
-              <ActivityIndicator size="large" color="#38BDF8" />
+              <ActivityIndicator size="large" color="#F4AD21" />
               <Text style={[styles.loadingText, { fontSize: scaleFont(13) }]}>
                 Preparing 3D Asset...
               </Text>
@@ -381,7 +381,7 @@ export const LegacyThreeDModelViewer: React.FC<ThreeDModelViewerProps> = ({
         {isLoading && (
           <View style={styles.loadingOverlay}>
             <View style={styles.loadingCard}>
-              <ActivityIndicator size="large" color="#38BDF8" />
+              <ActivityIndicator size="large" color="#F4AD21" />
               <Text style={[styles.loadingText, { fontSize: scaleFont(13) }]}>
                 Rendering 3D Model...
               </Text>
@@ -526,9 +526,9 @@ export const LegacyThreeDModelViewer: React.FC<ThreeDModelViewerProps> = ({
                   activeOpacity={0.8}
                 >
                   {isFullscreen ? (
-                    <Minimize2 size={scaleFont(16)} color="#38BDF8" strokeWidth={2.5} />
+                    <Minimize2 size={scaleFont(16)} color="#F4AD21" strokeWidth={2.5} />
                   ) : (
-                    <Maximize2 size={scaleFont(16)} color="#38BDF8" strokeWidth={2.5} />
+                    <Maximize2 size={scaleFont(16)} color="#F4AD21" strokeWidth={2.5} />
                   )}
                 </TouchableOpacity>
               )}
@@ -569,7 +569,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: 'rgba(15, 23, 42, 0.95)',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderColor: 'rgba(244, 173, 33, 0.3)',
     alignItems: 'center',
     gap: 10,
     ...kioskShadows.card,
@@ -604,7 +604,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     borderRadius: kioskRadii.md,
   },
   retryButtonText: {
@@ -640,12 +640,12 @@ const styles = StyleSheet.create({
     ...kioskShadows.subtle,
   },
   controlBtnActive: {
-    backgroundColor: '#0D60AE',
-    borderColor: '#0D60AE',
+    backgroundColor: '#002581',
+    borderColor: '#002581',
   },
   fullscreenBtn: {
-    backgroundColor: 'rgba(13, 96, 174, 0.25)',
-    borderColor: '#0D60AE',
+    backgroundColor: 'rgba(0, 37, 129, 0.25)',
+    borderColor: '#002581',
   },
   viewModeTogglePill: {
     position: 'absolute',
@@ -670,7 +670,7 @@ const styles = StyleSheet.create({
     borderRadius: kioskRadii.full,
   },
   viewModeBtnActive: {
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
   },
   viewModeBtnText: {
     color: '#94A3B8',

@@ -16,26 +16,29 @@
 
 ### Color Palette
 
-| Role | Hex | CSS Variable |
-|------|-----|--------------|
-| Primary | `#0F172A` | `--color-primary` |
-| On Primary | `#FFFFFF` | `--color-on-primary` |
-| Secondary | `#1E293B` | `--color-secondary` |
-| On Secondary | `#FFFFFF` | `--color-on-secondary` |
-| Accent/CTA | `#EF4444` | `--color-accent` |
-| On Accent/CTA | `#000000` | `--color-on-accent` |
-| Background | `#020617` | `--color-background` |
-| Foreground | `#F8FAFC` | `--color-foreground` |
-| Card | `#0E1223` | `--color-card` |
-| Card Foreground | `#F8FAFC` | `--color-card-foreground` |
-| Muted | `#1A1E2F` | `--color-muted` |
-| Muted Foreground | `#94A3B8` | `--color-muted-foreground` |
-| Border | `#334155` | `--color-border` |
-| Destructive | `#EF4444` | `--color-destructive` |
-| On Destructive | `#000000` | `--color-on-destructive` |
-| Ring | `#FFFFFF` | `--color-ring` |
+Aligned with the parent company brand (excelearthings.com + corporate logo).
+Source of truth in code: `src/theme/kioskTheme.ts` (`kioskBrand`, `kioskColors`).
 
-**Color Notes:** High contrast dark + brand accent + large touch targets
+| Role | Hex | Token |
+|------|-----|-------|
+| Brand Navy (headers, primary CTA, headings) | `#021663` | `kioskColors.brandNavy` |
+| Interactive Navy (icons, links, secondary actions) | `#002581` | `kioskColors.accentBlue` |
+| Brand Gold (accent stripe, active state, highlights) | `#F4AD21` | `kioskColors.brandGold` |
+| Gold Light | `#FFBE55` | `kioskColors.brandGoldLight` |
+| Gold Deep (gold text on white) | `#B9780C` | `kioskColors.brandGoldDeep` |
+| Canvas | `#F6F7F8` | `kioskColors.background` |
+| Surface | `#FFFFFF` | `kioskColors.surface` |
+| Border | `#E3E6EC` | `kioskColors.surfaceBorder` |
+| Text Primary | `#0B1437` | `kioskColors.textPrimary` |
+| Text Muted | `#556075` | `kioskColors.textMuted` |
+| Signal Red (errors / video only) | `#C8102E` | `kioskColors.danger` |
+
+**Color Rules:**
+- Navy carries structure and actions; gold is a sparing accent (≤ 10% of any screen).
+- Every navy header is followed by the 3px gold `KioskBrandStripe`.
+- Product/category cards share ONE treatment (white card or navy photo scrim) — no per-card rainbow tints.
+- Never use off-brand hues (purple, teal, sky blue, mint) for UI chrome.
+- Size chrome (headers, buttons, card caps) with `scaleSpacing()` — never fixed px — so it scales with `scaleFont()` text on 4K panels.
 
 ### Typography
 

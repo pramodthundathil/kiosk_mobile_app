@@ -76,7 +76,7 @@ export class KioskErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <View style={styles.container}>
-          <ActivityIndicator size="large" color="#00F0FF" />
+          <ActivityIndicator size="large" color="#F4AD21" />
           <Text style={styles.title}>Kiosk System Auto-Recovery</Text>
           <Text style={styles.subtitle}>
             An unexpected error occurred. Restoring kiosk display in {this.state.countdown}s...
@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   subtitle: {
-    color: '#00F0FF',
+    color: '#F4AD21',
     fontSize: 15,
     marginTop: 10,
     textAlign: 'center',

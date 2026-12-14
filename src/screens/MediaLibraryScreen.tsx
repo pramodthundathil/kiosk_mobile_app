@@ -32,6 +32,7 @@ import { kioskColors, kioskIcons, kioskRadii } from '../theme/kioskTheme';
 import { KioskResponsiveMetrics, MediaLibraryAsset, MediaLibraryCategory, KioskProduct } from '../types/kiosk';
 import { KioskBackButton } from '../components/KioskBackButton';
 import { ExcelLogoSvg } from '../components/SvgLogos';
+import { useAppVersion } from '../hooks/useAppVersion';
 import { WhiteboardModal } from '../components/WhiteboardModal';
 import { ThreeDModelViewer } from '../components/ThreeDModelViewer';
 import { InAppPdfViewer } from '../components/InAppPdfViewer';
@@ -45,6 +46,7 @@ import {
 import { syncService } from '../services/syncService';
 import { analyticsService } from '../services/analyticsService';
 import { KioskGlobalSearchBar } from '../components/KioskGlobalSearchBar';
+import { KioskBrandStripe } from '../components/KioskBrandStripe';
 
 interface MediaLibraryScreenProps {
   metrics: KioskResponsiveMetrics;
@@ -69,6 +71,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   allProducts,
   onSelectProduct,
 }) => {
+  const appVersion = useAppVersion();
   const { width: screenWidth, isLandscape, scaleFont, scaleSpacing, is4K } = metrics;
 
   // Category Filter state (Defaults to Images)
@@ -393,7 +396,12 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   // Render individual Media Asset Card in the grid:
   // Strictly uniform size, NO badges or icons on the image, ONLY product name in card details!
   const renderItem = ({ item, index }: { item: MediaLibraryAsset; index: number }) => {
-    const thumbUri = item.thumbnail_url || item.file_url;
+    // Never feed a PDF to the image decoder (it downloads the whole file and renders blank)
+    const isPdfUrl = (u?: string) => !!u && u.split('?')[0].toLowerCase().endsWith('.pdf');
+    const rawThumb = item.thumbnail_url || item.file_url;
+    const thumbUri = item.asset_type === 'PDF_BROCHURE' || item.asset_type === 'TECH_SHEET'
+      ? (item.thumbnail_url && !isPdfUrl(item.thumbnail_url) ? item.thumbnail_url : undefined)
+      : rawThumb;
     const is3D = item.asset_type === 'THREE_D';
     const isPDF = item.asset_type === 'PDF_BROCHURE';
 
@@ -425,7 +433,12 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
               {is3D ? (
                 <Box size={scaleFont(38)} color="#8B5CF6" strokeWidth={1.8} />
               ) : isPDF ? (
-                <FileText size={scaleFont(38)} color="#DC2626" strokeWidth={1.8} />
+                <View style={styles.pdfTile}>
+                  <View style={[styles.pdfTileIcon, { width: scaleSpacing(64), height: scaleSpacing(64), borderRadius: scaleSpacing(16) }]}>
+                    <FileText size={scaleFont(32)} color={kioskColors.brandGold} strokeWidth={2} />
+                  </View>
+                  <Text style={[styles.pdfTileLabel, { fontSize: scaleFont(11), marginTop: scaleSpacing(10) }]}>PDF DOCUMENT</Text>
+                </View>
               ) : (
                 <ImageIcon size={scaleFont(38)} color={kioskColors.accentBlue} strokeWidth={1.8} />
               )}
@@ -450,15 +463,15 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
         <>
           {/* LANDSCAPE TOP HEADER WITH GRADIENT BLUE BACKGROUND */}
           <LinearGradient
-            colors={['#0A4482', '#0D60AE', '#217FD9']}
+            colors={['#021663', '#002581']}
             start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0.8 }}
-            style={styles.landscapeTopHeader}
+            end={{ x: 1, y: 0 }}
+            style={[styles.landscapeTopHeader, { height: scaleSpacing(60) }]}
           >
             <View style={styles.logoSection}>
               <ExcelLogoSvg
-                width={scaleSpacing(152)}
-                height={scaleSpacing(40)}
+                width={scaleSpacing(160)}
+                height={scaleSpacing(42)}
               />
             </View>
 
@@ -504,6 +517,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
               </TouchableOpacity>
             </View>
           </LinearGradient>
+          <KioskBrandStripe />
 
           {/* LANDSCAPE SUB-HEADER */}
           <View style={styles.productSubHeader}>
@@ -518,16 +532,16 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
         <>
           {/* PORTRAIT EXPANDED TOP HEADER WITH GRADIENT BLUE BACKGROUND */}
           <LinearGradient
-            colors={['#0A4482', '#0D60AE', '#217FD9']}
+            colors={['#021663', '#002581']}
             start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0.85 }}
-            style={[styles.portraitExpandedHeaderBg, { minHeight: scaleSpacing(110) }]}
+            end={{ x: 1, y: 0 }}
+            style={[styles.portraitExpandedHeaderBg, { minHeight: scaleSpacing(92) }]}
           >
             <View style={styles.portraitHeaderTopRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
                 <ExcelLogoSvg
-                  width={scaleSpacing(screenWidth < 500 ? 125 : 185)}
-                  height={scaleSpacing(screenWidth < 500 ? 34 : 50)}
+                  width={Math.min(scaleSpacing(165), Math.round(screenWidth * 0.34))}
+                  height={Math.min(scaleSpacing(44), Math.round(screenWidth * 0.34 * 0.265))}
                 />
               </View>
 
@@ -578,6 +592,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
               </View>
             </View>
           </LinearGradient>
+          <KioskBrandStripe />
 
           {/* Search Input Bar (when active) */}
           {(isSearchOpen || searchQuery.length > 0) && (
@@ -714,6 +729,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
           visible={!!viewerItem}
           transparent={false}
           animationType="fade"
+          supportedOrientations={['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right']}
           onRequestClose={() => setViewerItem(null)}
         >
           <StatusBar barStyle="light-content" />
@@ -745,7 +761,11 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
                       {viewerItem.product_name || viewerItem.title}
                     </Text>
                   </TouchableOpacity>
-                  {viewerItem.product_name && viewerItem.title !== viewerItem.product_name ? (
+                  {viewerItem.variant_name && viewerItem.parent_product_name ? (
+                    <Text numberOfLines={1} style={[styles.viewerSubTitle, { fontSize: scaleFont(11.5) }]}>
+                      Sub-product of {viewerItem.parent_product_name}
+                    </Text>
+                  ) : viewerItem.product_name && viewerItem.title !== viewerItem.product_name ? (
                     <Text numberOfLines={1} style={[styles.viewerSubTitle, { fontSize: scaleFont(11.5) }]}>
                       {viewerItem.title}
                     </Text>
@@ -791,6 +811,8 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
               </View>
             </View>
 
+            {/* Body: stage + filmstrip (filmstrip becomes a side rail in landscape) */}
+            <View style={{ flex: 1, flexDirection: isLandscape ? 'row' : 'column' }}>
             {/* Main Interactive Stage */}
             <View style={styles.viewerContentCanvas}>
               {viewerItem.asset_type === 'THREE_D' ? (
@@ -853,15 +875,22 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
 
             {/* Bottom Filmstrip Carousel */}
             {items.length > 1 && (
-              <View style={styles.viewerBottomFilmstrip}>
+              <View
+                style={[
+                  styles.viewerBottomFilmstrip,
+                  isLandscape && [styles.viewerSideFilmstrip, { width: scaleSpacing(112) }],
+                ]}
+              >
                 <ScrollView
-                  horizontal
+                  horizontal={!isLandscape}
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.filmstripScrollContent}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={[styles.filmstripScrollContent, isLandscape && styles.filmstripScrollContentVertical]}
                 >
                   {items.map((it, idx) => {
                     const isCur = idx === viewerIndex;
-                    const thumb = it.thumbnail_url || it.file_url;
+                    const rawThumb = it.thumbnail_url || it.file_url;
+                    const thumb = rawThumb && rawThumb.split('?')[0].toLowerCase().endsWith('.pdf') ? undefined : rawThumb;
                     return (
                       <TouchableOpacity
                         key={it.id}
@@ -873,6 +902,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
                         }}
                         style={[
                           styles.filmstripItem,
+                          isLandscape && { width: scaleSpacing(84), height: scaleSpacing(60) },
                           isCur && styles.filmstripItemActive,
                         ]}
                       >
@@ -889,7 +919,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
                             ) : it.asset_type === 'PDF_BROCHURE' ? (
                               <FileText size={14} color="#F87171" />
                             ) : (
-                              <ImageIcon size={14} color="#93C5FD" />
+                              <ImageIcon size={14} color="#9DABD6" />
                             )}
                           </View>
                         )}
@@ -900,6 +930,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
                 </ScrollView>
               </View>
             )}
+            </View>
           </SafeAreaView>
         </Modal>
       )}
@@ -917,7 +948,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
             <View style={styles.clockDivider} />
             <View style={styles.footerVersionContainer}>
               <Text style={[styles.footerVersionText, { fontSize: scaleFont(11.5) }]}>
-                v1.0.0
+                {appVersion.startsWith('v') ? appVersion : `v${appVersion}`}
               </Text>
             </View>
           </View>
@@ -947,7 +978,7 @@ const styles = StyleSheet.create({
     height: 52,
     zIndex: 1000,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+    borderBottomColor: 'transparent',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
@@ -964,12 +995,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   homeBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: kioskRadii.md,
+    width: 40,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderWidth: 0,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -984,8 +1015,8 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 13,
-    height: 36,
-    borderRadius: kioskRadii.md,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
@@ -993,7 +1024,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   landscapeWhiteboardBtnText: {
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     fontWeight: '700',
     includeFontPadding: false,
   },
@@ -1005,7 +1036,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'hidden',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+    borderBottomColor: 'transparent',
   },
   portraitHeaderTopRow: {
     width: '100%',
@@ -1013,8 +1044,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 24,
-    paddingBottom: 16,
+    paddingTop: 18,
+    paddingBottom: 14,
   },
   portraitHeaderActionsRow: {
     flexDirection: 'row',
@@ -1027,8 +1058,8 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 12,
-    height: 36,
-    borderRadius: kioskRadii.full,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
@@ -1036,12 +1067,12 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   portraitHeaderPillBtnText: {
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     fontWeight: '700',
   },
   portraitSearchBarWrapper: {
     width: '100%',
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderBottomWidth: 1,
@@ -1074,7 +1105,7 @@ const styles = StyleSheet.create({
   productSubHeaderTitle: {
     flex: 1,
     fontWeight: '800',
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     letterSpacing: -0.2,
     includeFontPadding: false,
   },
@@ -1214,6 +1245,25 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  pdfTile: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: kioskColors.brandNavy,
+  },
+  pdfTileIcon: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(244, 173, 33, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(244, 173, 33, 0.45)',
+  },
+  pdfTileLabel: {
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontWeight: '800',
+    letterSpacing: 1.6,
+  },
   thumbnailFallback: {
     width: '100%',
     height: '100%',
@@ -1281,11 +1331,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#0B1120',
+    backgroundColor: kioskColors.brandNavy,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomWidth: 3,
+    borderBottomColor: kioskColors.brandGold,
     zIndex: 20,
   },
   viewerHeaderLeft: {
@@ -1356,6 +1406,20 @@ const styles = StyleSheet.create({
   viewerCounterText: {
     color: '#94A3B8',
     fontWeight: '700',
+  },
+  viewerSideFilmstrip: {
+    borderTopWidth: 0,
+    borderLeftWidth: 1,
+    borderLeftColor: 'rgba(255, 255, 255, 0.08)',
+    paddingVertical: 10,
+    paddingHorizontal: 0,
+    height: '100%',
+  },
+  filmstripScrollContentVertical: {
+    flexDirection: 'column',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 0,
   },
   viewerContentCanvas: {
     flex: 1,
@@ -1428,8 +1492,8 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   filmstripItemActive: {
-    borderColor: '#38BDF8',
-    shadowColor: '#38BDF8',
+    borderColor: '#F4AD21',
+    shadowColor: '#F4AD21',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.45,
     shadowRadius: 6,
@@ -1455,6 +1519,6 @@ const styles = StyleSheet.create({
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F4AD21',
   },
 });

@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { kioskColors } from '../theme/kioskTheme';
+import { useKioskResponsive } from '../hooks/useKioskResponsive';
 
 interface KioskBackButtonProps {
   onPress: () => void;
@@ -15,6 +16,7 @@ export const KioskBackButton: React.FC<KioskBackButtonProps> = ({
   isDark = false,
 }) => {
   const scale = useRef(new Animated.Value(1)).current;
+  const { scaleSpacing, scaleFont } = useKioskResponsive();
 
   const handlePressIn = () => {
     Animated.spring(scale, {
@@ -41,12 +43,16 @@ export const KioskBackButton: React.FC<KioskBackButtonProps> = ({
         onPress={onPress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        style={[styles.container, isDark && styles.containerDark]}
+        style={[
+          styles.container,
+          { height: scaleSpacing(40), borderRadius: scaleSpacing(20), paddingLeft: scaleSpacing(5), paddingRight: scaleSpacing(16), gap: scaleSpacing(8) },
+          isDark && styles.containerDark,
+        ]}
       >
-        <View style={styles.iconCircle}>
-          <ChevronLeft size={13} color="#FFFFFF" strokeWidth={2.6} />
+        <View style={[styles.iconCircle, { width: scaleSpacing(30), height: scaleSpacing(30), borderRadius: scaleSpacing(15) }]}>
+          <ChevronLeft size={scaleFont(15)} color="#FFFFFF" strokeWidth={2.6} />
         </View>
-        <Text style={[styles.label, isDark && styles.labelDark]}>{label}</Text>
+        <Text numberOfLines={1} style={[styles.label, { fontSize: scaleFont(12.5) }, isDark && styles.labelDark]}>{label}</Text>
       </TouchableOpacity>
     </Animated.View>
   );
@@ -63,7 +69,7 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: kioskColors.accentBlueBorder,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
@@ -78,7 +84,7 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: kioskColors.accentBlue,
+    backgroundColor: kioskColors.brandNavy,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: kioskColors.accentBlue,
@@ -88,7 +94,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   label: {
-    color: '#0F172A',
+    color: kioskColors.brandNavy,
     fontWeight: '700',
     fontSize: 11.5,
     letterSpacing: -0.2,

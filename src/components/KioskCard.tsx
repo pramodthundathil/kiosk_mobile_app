@@ -40,7 +40,7 @@ export const KioskCard: React.FC<KioskCardProps> = ({
           {product.name}
         </Text>
         <View style={styles.arrowCircleBtn}>
-          <ChevronRight size={14} color="#0D60AE" />
+          <ChevronRight size={14} color="#002581" />
         </View>
       </View>
     </TouchableOpacity>
@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -244,7 +244,7 @@ export default function App() {
                 />
                 <Text style={styles.loadingTitle}>Excel Earthing Kiosk App</Text>
                 <Text style={styles.loadingSub}>Initializing Terminal & Security...</Text>
-                <ActivityIndicator size="large" color="#FFC107" style={{ marginTop: 18 }} />
+                <ActivityIndicator size="large" color="#F4AD21" style={{ marginTop: 18 }} />
               </View>
             ) : isAuthenticated ? (
               /* Product Details & Full Catalog: Accessible ONLY when authenticated/logged in */
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#070A11',
+    backgroundColor: '#010B3A',
     overflow: 'hidden',
   },
   loadingContainer: {
@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#050811',
+    backgroundColor: '#010B3A',
     paddingHorizontal: 24,
   },
   loadingCrestLogo: {

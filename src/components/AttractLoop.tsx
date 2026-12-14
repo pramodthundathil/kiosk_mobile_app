@@ -571,7 +571,7 @@ export const AttractLoop: React.FC<AttractLoopProps> = ({
   const incomingBackdrop = isUnloadedRemoteSource(incomingSource) ? getFallbackForIndex(incomingIndex) : null;
 
   return (
-    <Modal
+    <Modal supportedOrientations={['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right']}
       visible={Boolean(isActive)}
       transparent={true}
       animationType="none"

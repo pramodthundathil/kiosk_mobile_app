@@ -25,7 +25,302 @@ import {
   X,
   Smartphone,
 } from 'lucide-react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { kioskColors, kioskRadii, kioskShadows } from '../theme/kioskTheme';
+import { mediaCacheService } from '../services/mediaCacheService';
+import { PDFJS_SCRIPT, PDFJS_WORKER_SCRIPT } from '../assets/pdfJsBundle';
+import { useInactivityTimer } from './InactivityTracker';
+
+/** Base64 chunk size streamed into the WebView per injectJavaScript call (fallback path only). */
+const PDF_CHUNK_SIZE = 256 * 1024;
+/** Abort a download that makes no progress for this long. */
+const DOWNLOAD_STALL_TIMEOUT_MS = 30000;
+
+const PDF_DIR = FileSystem.documentDirectory ? `${FileSystem.documentDirectory}kiosk_pdf/` : null;
+// Bump the version suffix whenever the viewer HTML changes so kiosks rewrite it.
+const VIEWER_FILE = PDF_DIR ? `${PDF_DIR}pdf_viewer_v3.html` : null;
+
+function pdfLog(...args: any[]) {
+  console.log('[InAppPdfViewer]', ...args);
+}
+
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const parts: string[] = [];
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out +=
+      B64_ALPHABET[b0 >> 2] +
+      B64_ALPHABET[((b0 & 3) << 4) | (b1 >> 4)] +
+      (i + 1 < bytes.length ? B64_ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=') +
+      (i + 2 < bytes.length ? B64_ALPHABET[b2 & 63] : '=');
+    if (out.length >= 65536) {
+      parts.push(out);
+      out = '';
+    }
+  }
+  parts.push(out);
+  return parts.join('');
+}
+
+/** Stable local filename for a remote PDF (ignores S3 signature query strings). */
+function pdfFileNameFor(url: string): string {
+  const clean = url.split('?')[0];
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = (hash << 5) - hash + clean.charCodeAt(i);
+    hash |= 0;
+  }
+  return `doc_${Math.abs(hash).toString(36)}.pdf`;
+}
+
+let viewerFilePromise: Promise<string | null> | null = null;
+/** Writes the offline PDF.js viewer page to disk once and returns its file:// path. */
+function ensureViewerFile(): Promise<string | null> {
+  if (!PDF_DIR || !VIEWER_FILE) return Promise.resolve(null);
+  if (!viewerFilePromise) {
+    viewerFilePromise = (async () => {
+      await FileSystem.makeDirectoryAsync(PDF_DIR, { intermediates: true }).catch(() => {});
+      const info = await FileSystem.getInfoAsync(VIEWER_FILE);
+      if (!info.exists || !(info as any).size) {
+        await FileSystem.writeAsStringAsync(VIEWER_FILE, getPdfViewerHtml());
+        pdfLog('viewer page written to disk');
+      }
+      return VIEWER_FILE;
+    })().catch((e) => {
+      console.warn('[InAppPdfViewer] could not write viewer page:', e);
+      viewerFilePromise = null;
+      return null;
+    });
+  }
+  return viewerFilePromise;
+}
+
+/**
+ * Returns a local file:// copy of the PDF: the sync cache if present, else our PDF cache,
+ * else downloads it (with progress and a stall timeout) into our PDF cache.
+ */
+async function resolveLocalPdf(
+  pdfUrl: string,
+  onProgress: (percent: number | null) => void,
+  isCancelled: () => boolean
+): Promise<string> {
+  if (pdfUrl.startsWith('file://')) return pdfUrl;
+
+  const synced = mediaCacheService.resolveCachedImageUri(pdfUrl);
+  if (synced.startsWith('file://')) {
+    const info = await FileSystem.getInfoAsync(synced).catch(() => null);
+    if (info && info.exists && (info as any).size > 0) return synced;
+  }
+  if (!PDF_DIR) throw new Error('No local storage available');
+
+  await FileSystem.makeDirectoryAsync(PDF_DIR, { intermediates: true }).catch(() => {});
+  const target = `${PDF_DIR}${pdfFileNameFor(pdfUrl)}`;
+  const existing = await FileSystem.getInfoAsync(target).catch(() => null);
+  if (existing && existing.exists && (existing as any).size > 0) return target;
+
+  const part = `${target}.part`;
+  let lastProgressAt = Date.now();
+  const download = FileSystem.createDownloadResumable(pdfUrl, part, {}, (p) => {
+    lastProgressAt = Date.now();
+    onProgress(
+      p.totalBytesExpectedToWrite > 0
+        ? Math.min(100, Math.round((100 * p.totalBytesWritten) / p.totalBytesExpectedToWrite))
+        : null
+    );
+  });
+
+  let stallTimer: ReturnType<typeof setInterval> | null = null;
+  const stalled = new Promise<never>((_, reject) => {
+    stallTimer = setInterval(() => {
+      if (isCancelled()) {
+        download.cancelAsync().catch(() => {});
+        reject(new Error('cancelled'));
+      } else if (Date.now() - lastProgressAt > DOWNLOAD_STALL_TIMEOUT_MS) {
+        download.cancelAsync().catch(() => {});
+        reject(new Error('Download stalled - check the network connection'));
+      }
+    }, 1000);
+  });
+
+  try {
+    const res = await Promise.race([download.downloadAsync(), stalled]);
+    if (!res || (typeof res.status === 'number' && res.status >= 400)) {
+      throw new Error(`Server returned HTTP ${res ? res.status : '?'}`);
+    }
+    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
+    await FileSystem.moveAsync({ from: part, to: target });
+    return target;
+  } catch (e) {
+    await FileSystem.deleteAsync(part, { idempotent: true }).catch(() => {});
+    throw e;
+  } finally {
+    if (stallTimer) clearInterval(stallTimer);
+  }
+}
+
+/** Fallback: PDF bytes as base64 (used only if the WebView cannot read the local file). */
+async function loadPdfAsBase64(localUri: string, pdfUrl: string): Promise<string> {
+  if (localUri.startsWith('file://')) {
+    try {
+      return await FileSystem.readAsStringAsync(localUri, { encoding: 'base64' as any });
+    } catch (e) {
+      console.warn('[InAppPdfViewer] local read failed, fetching remotely:', e);
+    }
+  }
+  const res = await fetch(pdfUrl);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return arrayBufferToBase64(await res.arrayBuffer());
+}
+
+let cachedPdfViewerHtml: string | null = null;
+/**
+ * Offline PDF viewer page with PDF.js inlined (built once).
+ * Modes: `#file=<file:// url>` loads a local file directly; otherwise bytes are streamed in.
+ * Pages render lazily near the viewport and are released when far away, so long brochures
+ * never exhaust TV WebView memory. Touch/scroll activity is reported to keep the kiosk awake.
+ */
+function getPdfViewerHtml(): string {
+  if (cachedPdfViewerHtml) return cachedPdfViewerHtml;
+  const workerLiteral = JSON.stringify(PDFJS_WORKER_SCRIPT).replace(/<\//g, '<\\/');
+  cachedPdfViewerHtml = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=4.0, user-scalable=yes">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #E9ECF2; }
+  body { font-family: -apple-system, Roboto, 'Segoe UI', sans-serif; overflow-x: hidden; }
+  #container { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 16px 12px 32px; }
+  .page-card { width: 100%; max-width: 1100px; margin-bottom: 16px; background: #FFF;
+    box-shadow: 0 4px 18px rgba(2, 22, 99, 0.16); border-radius: 4px; overflow: hidden; }
+  canvas { display: block; width: 100%; height: auto; }
+</style>
+<script>${PDFJS_SCRIPT}</script>
+</head>
+<body>
+<div id="container"></div>
+<script>
+(function () {
+  function post(o) { try { if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch (e) {} }
+  window.onerror = function (m) { post({ type: 'LOG', message: 'onerror: ' + m }); };
+
+  // Report touch / scroll activity (throttled) so the kiosk screensaver does not interrupt reading.
+  var lastActivity = 0;
+  function activity() { var t = Date.now(); if (t - lastActivity > 2000) { lastActivity = t; post({ type: 'ACTIVITY' }); } }
+  ['touchstart', 'touchmove', 'wheel', 'mousedown'].forEach(function (ev) { document.addEventListener(ev, activity, { passive: true, capture: true }); });
+  window.addEventListener('scroll', activity, { passive: true });
+
+  try {
+    var workerBlob = new Blob([${workerLiteral}], { type: 'application/javascript' });
+    pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(workerBlob);
+  } catch (e) { post({ type: 'LOG', message: 'worker setup failed: ' + e }); }
+
+  var container = document.getElementById('container');
+  var pdfDoc = null, cards = [], rendered = {}, queue = [], busy = false;
+
+  function cssWidth() { return Math.min((container.clientWidth || window.innerWidth) - 24, 1100); }
+
+  var observer = ('IntersectionObserver' in window) ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var n = +e.target.getAttribute('data-page');
+      if (e.isIntersecting) enqueue(n); else release(n);
+    });
+  }, { rootMargin: '1500px 0px' }) : null;
+
+  function enqueue(n) { if (!rendered[n] && queue.indexOf(n) < 0) { queue.push(n); pump(); } }
+  function release(n) {
+    var card = cards[n];
+    if (!rendered[n] || !card) return;
+    card.style.height = card.offsetHeight + 'px';
+    card.innerHTML = '';
+    delete rendered[n];
+  }
+
+  function pump() {
+    if (busy || !queue.length || !pdfDoc) return;
+    busy = true;
+    var n = queue.shift();
+    var card = cards[n];
+    pdfDoc.getPage(n).then(function (page) {
+      var base = page.getViewport({ scale: 1 });
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var px = Math.min(cssWidth() * dpr, 1800);
+      var vp = page.getViewport({ scale: px / base.width });
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.floor(vp.width);
+      canvas.height = Math.floor(vp.height);
+      return page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise.then(function () {
+        card.innerHTML = '';
+        card.appendChild(canvas);
+        card.style.height = 'auto';
+        rendered[n] = true;
+        page.cleanup();
+        if (n === 1) post({ type: 'LOADED', pages: pdfDoc.numPages });
+      });
+    }).catch(function (e) {
+      if (n === 1) post({ type: 'ERROR', message: 'render: ' + e });
+    }).then(function () { busy = false; pump(); });
+  }
+
+  function openDoc(src) {
+    post({ type: 'STAGE', stage: 'parsing' });
+    var params = { isEvalSupported: false, disableRange: true, disableStream: true, disableAutoFetch: true };
+    for (var k in src) params[k] = src[k];
+    pdfjsLib.getDocument(params).promise.then(function (pdf) {
+      pdfDoc = pdf;
+      return pdf.getPage(1);
+    }).then(function (first) {
+      var vp = first.getViewport({ scale: 1 });
+      var h = cssWidth() * (vp.height / vp.width);
+      container.innerHTML = '';
+      cards = [];
+      for (var n = 1; n <= pdfDoc.numPages; n++) {
+        var card = document.createElement('div');
+        card.className = 'page-card';
+        card.setAttribute('data-page', n);
+        card.style.height = h + 'px';
+        container.appendChild(card);
+        cards[n] = card;
+        if (observer) observer.observe(card);
+      }
+      enqueue(1);
+      if (!observer) { for (var m = 2; m <= pdfDoc.numPages; m++) enqueue(m); }
+    }).catch(function (e) { post({ type: 'ERROR', message: 'open: ' + (e && e.message ? e.message : e) }); });
+  }
+
+  // Byte-stream fallback API (used by the app when direct file access is unavailable)
+  var chunks = [];
+  window.__pdfBegin = function () { chunks = []; };
+  window.__pdfChunk = function (c) { chunks.push(c); };
+  window.__pdfDone = function () {
+    try {
+      var raw = atob(chunks.join(''));
+      chunks = [];
+      var bytes = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      openDoc({ data: bytes });
+    } catch (e) { post({ type: 'ERROR', message: 'decode: ' + e }); }
+  };
+
+  var m = /[#&]file=([^&]+)/.exec(location.hash || '');
+  if (m) {
+    openDoc({ url: decodeURIComponent(m[1]) });
+    post({ type: 'READY', mode: 'file' });
+  } else {
+    post({ type: 'READY', mode: 'bytes' });
+  }
+})();
+</script>
+</body>
+</html>`;
+  return cachedPdfViewerHtml;
+}
 
 // Conditionally require react-native-webview safely for web and native
 let NativeWebView: any = null;
@@ -129,128 +424,139 @@ export const InAppPdfViewer: React.FC<InAppPdfViewerProps> = ({
     pdfUrl || 'https://excel.byteboot.in'
   )}`;
 
-  // Fast HTML-based Mozilla PDF.js rendering for Android with instant fallback
-  const pdfJsHtml = useMemo(() => {
-    return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background-color: #0B1528;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 16px 0;
-      min-height: 100vh;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      overflow-x: hidden;
-    }
-    #container {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      width: 100%;
-      max-width: 900px;
-      padding: 0 12px;
-    }
-    .page-card {
-      margin-bottom: 20px;
-      box-shadow: 0 8px 30px rgba(0,0,0,0.5);
-      border-radius: 6px;
-      overflow: hidden;
-      background: #FFFFFF;
-      width: 100%;
-      display: flex;
-      justify-content: center;
-    }
-    canvas {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-    #status {
-      color: #60A5FA;
-      font-size: 14px;
-      font-weight: 600;
-      margin-top: 30px;
-      letter-spacing: 0.2px;
-      text-align: center;
-    }
-  </style>
-</head>
-<body>
-  <div id="status">⚡ Rendering Document Pages...</div>
-  <div id="container"></div>
-  <script>
-    const pdfUrl = ${JSON.stringify(pdfUrl)};
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  // ── Native PDF pipeline ──
+  // 1. Download the PDF once to local disk (progress + stall timeout; instant on repeat).
+  // 2. Load the offline PDF.js page from disk and let it read the local PDF directly.
+  // 3. Fallback: stream the bytes into the page if direct file access is unavailable.
+  const { resetTimer } = useInactivityTimer();
+  const [stage, setStage] = useState<'preparing' | 'downloading' | 'rendering'>('preparing');
+  const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [webSource, setWebSource] = useState<any>(null);
+  const localPdfRef = useRef<string | null>(null);
+  const modeRef = useRef<'file' | 'bytes'>('file');
+  const bytesSentRef = useRef(false);
 
-    function notifyLoaded() {
-      if (window.ReactNativeWebView) {
-        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'LOADED' }));
-      }
-    }
+  const failWith = (message: string) => {
+    console.warn('[InAppPdfViewer] failed:', message);
+    setErrorDetail(message);
+    setIsLoading(false);
+    setLoadError(true);
+  };
 
-    function fallbackGoogleDocs() {
-      window.location.replace('https://docs.google.com/gview?embedded=true&url=' + encodeURIComponent(pdfUrl));
-    }
+  useEffect(() => {
+    if (Platform.OS === 'web' || !pdfUrl) return;
+    let cancelled = false;
+    const started = Date.now();
+    setWebSource(null);
+    setStage('preparing');
+    setDownloadPercent(null);
+    setErrorDetail(null);
+    localPdfRef.current = null;
+    bytesSentRef.current = false;
+    modeRef.current = 'file';
 
-    try {
-      const loadingTask = pdfjsLib.getDocument({
-        url: pdfUrl,
-        cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-        cMapPacked: true,
-      });
-
-      loadingTask.promise.then(async function(pdf) {
-        const statusEl = document.getElementById('status');
-        if (statusEl) statusEl.style.display = 'none';
-        notifyLoaded();
-
-        const container = document.getElementById('container');
-        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-          try {
-            const page = await pdf.getPage(pageNum);
-            const scale = 2.0;
-            const viewport = page.getViewport({ scale: scale });
-            const card = document.createElement('div');
-            card.className = 'page-card';
-            const canvas = document.createElement('canvas');
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
-            card.appendChild(canvas);
-            container.appendChild(card);
-
-            const renderContext = {
-              canvasContext: canvas.getContext('2d'),
-              viewport: viewport
-            };
-            await page.render(renderContext).promise;
-          } catch (e) {
-            console.error('Page render error:', e);
-          }
+    (async () => {
+      try {
+        const [viewerPath, localPdf] = await Promise.all([
+          ensureViewerFile(),
+          resolveLocalPdf(
+            pdfUrl,
+            (pct) => {
+              if (!cancelled) {
+                setStage('downloading');
+                setDownloadPercent(pct);
+              }
+            },
+            () => cancelled
+          ),
+        ]);
+        if (cancelled) return;
+        localPdfRef.current = localPdf;
+        pdfLog('local pdf ready in', Date.now() - started, 'ms:', localPdf);
+        setStage('rendering');
+        if (viewerPath) {
+          modeRef.current = 'file';
+          setWebSource({ uri: `${viewerPath}#file=${encodeURIComponent(localPdf)}` });
+        } else {
+          modeRef.current = 'bytes';
+          setWebSource({ html: getPdfViewerHtml(), baseUrl: 'https://localhost' });
         }
-      }).catch(function(err) {
-        console.warn('PDF.js load failed, falling back to Google Docs:', err);
-        fallbackGoogleDocs();
-      });
-    } catch (e) {
-      fallbackGoogleDocs();
-    }
-  </script>
-</body>
-</html>`;
-  }, [pdfUrl]);
+      } catch (e: any) {
+        if (!cancelled) failWith(e?.message || String(e));
+      }
+    })();
 
-  // Google Docs Embedded Viewer URL for Web fallback or direct iOS
-  const isDirectWebOrIos = Platform.OS === 'ios' || Platform.OS === 'web' || (typeof pdfUrl === 'string' && pdfUrl.startsWith('file://'));
-  const resolvedViewerUrl = isDirectWebOrIos
-    ? pdfUrl
-    : `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(pdfUrl)}`;
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfUrl, viewerKey]);
+
+  // Keep the kiosk awake while a document is downloading / rendering.
+  useEffect(() => {
+    if (!isLoading || loadError) return;
+    resetTimer();
+    const t = setInterval(() => resetTimer(), 10000);
+    return () => clearInterval(t);
+  }, [isLoading, loadError, resetTimer]);
+
+  const sendBytesToWebView = async () => {
+    if (bytesSentRef.current || !webViewRef.current) return;
+    bytesSentRef.current = true;
+    try {
+      const b64 = await loadPdfAsBase64(localPdfRef.current || pdfUrl, pdfUrl);
+      const wv = webViewRef.current;
+      if (!wv) return;
+      wv.injectJavaScript('window.__pdfBegin && window.__pdfBegin(); true;');
+      for (let i = 0; i < b64.length; i += PDF_CHUNK_SIZE) {
+        wv.injectJavaScript(`window.__pdfChunk(${JSON.stringify(b64.slice(i, i + PDF_CHUNK_SIZE))}); true;`);
+      }
+      wv.injectJavaScript('window.__pdfDone(); true;');
+    } catch (e: any) {
+      failWith(e?.message || String(e));
+    }
+  };
+
+  const handleWebViewMessage = (event: any) => {
+    let data: any;
+    try {
+      data = JSON.parse(event.nativeEvent.data);
+    } catch (e) {
+      return;
+    }
+    switch (data.type) {
+      case 'READY':
+        pdfLog('viewer ready, mode =', data.mode);
+        if (data.mode === 'bytes') sendBytesToWebView();
+        break;
+      case 'LOADED':
+        pdfLog('first page rendered; pages =', data.pages);
+        setIsLoading(false);
+        if (zoomLevel !== 100) injectZoom(zoomLevel);
+        break;
+      case 'ACTIVITY':
+        resetTimer();
+        break;
+      case 'STAGE':
+      case 'LOG':
+        pdfLog('webview:', data.stage || data.message);
+        break;
+      case 'ERROR':
+        if (modeRef.current === 'file') {
+          // Direct file access failed on this WebView: fall back to streaming the bytes in.
+          console.warn('[InAppPdfViewer] file mode failed, switching to byte stream:', data.message);
+          modeRef.current = 'bytes';
+          bytesSentRef.current = false;
+          setWebSource({ html: getPdfViewerHtml(), baseUrl: 'https://localhost' });
+        } else {
+          failWith(data.message || 'Render error');
+        }
+        break;
+    }
+  };
+
+  // Web build: the browser renders PDFs natively inside an iframe.
+  const resolvedViewerUrl = pdfUrl;
 
   return (
     <View style={styles.container}>
@@ -332,12 +638,18 @@ export const InAppPdfViewer: React.FC<InAppPdfViewerProps> = ({
         {isLoading && !loadError && (
           <View style={styles.loadingOverlay}>
             <View style={styles.loadingBox}>
-              <ActivityIndicator size="large" color="#0D60AE" />
+              <ActivityIndicator size="large" color="#002581" />
               <Text style={[styles.loadingTitle, { fontSize: scaleFont(14) }]}>
-                Loading Document...
+                {stage === 'downloading'
+                  ? `Downloading Document${downloadPercent !== null ? `  ${downloadPercent}%` : '...'}`
+                  : stage === 'rendering'
+                  ? 'Opening Document...'
+                  : 'Preparing Document...'}
               </Text>
               <Text style={[styles.loadingSub, { fontSize: scaleFont(11.5) }]}>
-                Rendering high-resolution technical vector pages
+                {stage === 'downloading'
+                  ? 'Saved on this kiosk after the first view for instant access'
+                  : 'Rendering high-resolution technical pages'}
               </Text>
             </View>
           </View>
@@ -354,6 +666,11 @@ export const InAppPdfViewer: React.FC<InAppPdfViewerProps> = ({
               <Text style={[styles.errorSub, { fontSize: scaleFont(12.5) }]}>
                 The PDF could not be loaded directly on screen. You can scan the QR code to open it on your smartphone or retry.
               </Text>
+              {errorDetail ? (
+                <Text style={[styles.errorSub, { fontSize: scaleFont(11), opacity: 0.7, marginTop: 4 }]}>
+                  Reason: {errorDetail}
+                </Text>
+              ) : null}
 
               <View style={styles.errorActionsRow}>
                 <TouchableOpacity
@@ -370,7 +687,7 @@ export const InAppPdfViewer: React.FC<InAppPdfViewerProps> = ({
                   onPress={() => setShowQrModal(true)}
                   activeOpacity={0.85}
                 >
-                  <QrCode size={scaleFont(14)} color="#0D60AE" strokeWidth={2.2} />
+                  <QrCode size={scaleFont(14)} color="#002581" strokeWidth={2.2} />
                   <Text style={[styles.errorQrBtnText, { fontSize: scaleFont(13) }]}>Scan QR</Text>
                 </TouchableOpacity>
 
@@ -406,37 +723,35 @@ export const InAppPdfViewer: React.FC<InAppPdfViewerProps> = ({
             }}
           />
         ) : NativeWebView ? (
-          <NativeWebView
-            key={viewerKey}
-            ref={webViewRef}
-            source={isDirectWebOrIos ? { uri: resolvedViewerUrl } : { html: pdfJsHtml, baseUrl: 'https://localhost' }}
-            style={styles.nativeWebView}
-            originWhitelist={['*']}
-            mixedContentMode="always"
-            allowFileAccess={true}
-            allowFileAccessFromFileURLs={true}
-            allowUniversalAccessFromFileURLs={true}
-            javaScriptEnabled={true}
-            domStorageEnabled={true}
-            startInLoadingState={false}
-            scalesPageToFit={true}
-            allowsInlineMediaPlayback={true}
-            onLoadStart={() => setIsLoading(true)}
-            onLoadEnd={() => setIsLoading(false)}
-            onMessage={(event: any) => {
-              try {
-                const data = JSON.parse(event.nativeEvent.data);
-                if (data.type === 'LOADED') {
-                  setIsLoading(false);
+          webSource ? (
+            <NativeWebView
+              key={`${pdfUrl}-${viewerKey}-${webSource.uri ? 'file' : 'bytes'}`}
+              ref={webViewRef}
+              source={webSource}
+              style={styles.nativeWebView}
+              originWhitelist={['*']}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
+              allowFileAccess={true}
+              allowFileAccessFromFileURLs={true}
+              allowUniversalAccessFromFileURLs={true}
+              mixedContentMode="always"
+              startInLoadingState={false}
+              cacheEnabled={true}
+              setSupportMultipleWindows={false}
+              onMessage={handleWebViewMessage}
+              onError={(e: any) => {
+                console.warn('[InAppPdfViewer] Native WebView error:', e?.nativeEvent);
+                if (modeRef.current === 'file') {
+                  modeRef.current = 'bytes';
+                  bytesSentRef.current = false;
+                  setWebSource({ html: getPdfViewerHtml(), baseUrl: 'https://localhost' });
+                } else {
+                  failWith(e?.nativeEvent?.description || 'WebView error');
                 }
-              } catch (e) {}
-            }}
-            onError={(e: any) => {
-              console.warn('[InAppPdfViewer] Native WebView error:', e?.nativeEvent);
-              setIsLoading(false);
-              setLoadError(true);
-            }}
-          />
+              }}
+            />
+          ) : null
         ) : (
           <View style={styles.unsupportedContainer}>
             <Text style={{ color: '#FFFFFF' }}>WebView not available</Text>
@@ -450,7 +765,7 @@ export const InAppPdfViewer: React.FC<InAppPdfViewerProps> = ({
           <View style={styles.qrModalBox}>
             <View style={styles.qrModalHeader}>
               <View style={styles.qrModalTitleRow}>
-                <Smartphone size={scaleFont(18)} color="#0D60AE" strokeWidth={2.4} />
+                <Smartphone size={scaleFont(18)} color="#002581" strokeWidth={2.4} />
                 <Text style={[styles.qrModalTitle, { fontSize: scaleFont(16) }]}>
                   Download Document to Phone
                 </Text>
@@ -601,11 +916,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     paddingHorizontal: 14,
     height: 36,
     borderRadius: kioskRadii.sm,
-    shadowColor: '#0D60AE',
+    shadowColor: '#002581',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
@@ -643,7 +958,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 36,
     borderRadius: kioskRadii.lg,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: 'rgba(244, 173, 33, 0.25)',
     gap: 12,
   },
   loadingTitle: {
@@ -694,7 +1009,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: kioskRadii.md,
@@ -707,13 +1022,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: kioskRadii.md,
   },
   errorQrBtnText: {
-    color: '#0D60AE',
+    color: '#002581',
     fontWeight: '700',
   },
   openExternalBtn: {
@@ -809,7 +1124,7 @@ const styles = StyleSheet.create({
   },
   qrDismissBtn: {
     width: '100%',
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     paddingVertical: 12,
     borderRadius: kioskRadii.md,
     alignItems: 'center',

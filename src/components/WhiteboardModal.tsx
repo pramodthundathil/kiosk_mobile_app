@@ -53,12 +53,12 @@ type WhiteboardAction =
   | { type: 'text'; item: WhiteboardTextItem };
 
 const COLORS = [
-  '#0D60AE', // Excel Blue
+  '#002581', // Excel Blue
   '#0F172A', // Dark Navy
   '#DC2626', // Red
   '#16A34A', // Green
   '#D97706', // Gold / Amber
-  '#9333EA', // Purple
+  '#002581', // Purple
 ];
 
 const BRUSH_SIZES = [2, 4, 8, 14];
@@ -198,7 +198,7 @@ const DraggableCanvasText: React.FC<DraggableCanvasTextProps> = ({
           backgroundColor: toolMode === 'text' ? 'rgba(255, 255, 255, 0.85)' : 'transparent',
           borderColor:
             toolMode === 'text'
-              ? '#93C5FD'
+              ? '#9DABD6'
               : toolMode === 'eraser'
               ? '#FCA5A5'
               : 'transparent',
@@ -233,7 +233,7 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({ visible, onClo
   // Drawing state
   const [paths, setPaths] = useState<PathData[]>(() => [...globalWhiteboardMemory]);
   const [currentPath, setCurrentPath] = useState<string>('');
-  const [selectedColor, setSelectedColor] = useState<string>('#0D60AE');
+  const [selectedColor, setSelectedColor] = useState<string>('#002581');
   const [strokeWidth, setStrokeWidth] = useState<number>(4);
 
   // Text Items state
@@ -589,7 +589,7 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({ visible, onClo
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={handleDone}>
+    <Modal supportedOrientations={['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right']} visible={visible} animationType="slide" transparent={false} onRequestClose={handleDone}>
       <View style={styles.container}>
         {/* Top Control Toolbar */}
         <View style={styles.toolbarWrapper}>
@@ -925,7 +925,7 @@ export const WhiteboardModal: React.FC<WhiteboardModalProps> = ({ visible, onClo
                 {/* Floating mini action bar directly attached to the in-place text box */}
                 <View style={styles.inlineMiniActionBar}>
                   <View style={styles.inlineTypeTag}>
-                    <KeyboardIcon size={12} color="#0D60AE" />
+                    <KeyboardIcon size={12} color="#002581" />
                     <Text style={styles.inlineTypeTagText}>Typing Note</Text>
                   </View>
 
@@ -1025,9 +1025,9 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   modeBadgePen: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#CBD3EA',
   },
   modeBadgeText: {
     backgroundColor: '#F0FDF4',
@@ -1131,7 +1131,7 @@ const styles = StyleSheet.create({
   },
   toolBtnActive: {
     borderColor: kioskColors.accentBlue,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
   },
   toolBtnText: {
     fontSize: 12,
@@ -1204,7 +1204,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   sizeDotSelected: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     borderColor: kioskColors.accentBlue,
   },
   sizeDot: {
@@ -1232,7 +1232,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   fontSizeChipSelected: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     borderColor: kioskColors.accentBlue,
   },
   fontSizeChipText: {
@@ -1289,7 +1289,7 @@ const styles = StyleSheet.create({
   inlineTypeTagText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#0D60AE',
+    color: '#002581',
   },
   inlineButtonsRow: {
     flexDirection: 'row',

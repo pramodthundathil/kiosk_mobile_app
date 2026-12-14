@@ -2,60 +2,30 @@ import { KioskCategory, KioskSubCategory } from '../types/kiosk';
 import { mediaCacheService } from '../services/mediaCacheService';
 
 // Official Excel Brand Blue for Borders and Active States
-export const KIOSK_BRAND_BORDER = '#0D60AE';
-export const KIOSK_BRAND_BORDER_ACTIVE = '#38BDF8';
-export const KIOSK_ACTIVE_BG_DARK = '#0A2540';
-export const KIOSK_ACTIVE_BG_DARK_GRADIENT = ['#0A2540', '#0F1E36'] as const;
+export const KIOSK_BRAND_BORDER = '#002581';
+export const KIOSK_BRAND_BORDER_ACTIVE = '#F4AD21'; // Excel gold active ring
+export const KIOSK_ACTIVE_BG_DARK = '#021663';
+export const KIOSK_ACTIVE_BG_DARK_GRADIENT = ['#021663', '#0A1A4F'] as const;
 export const KIOSK_DEFAULT_CARD_GRADIENT = [
-  'rgba(10, 25, 47, 0.40)',
-  'rgba(10, 25, 47, 0.86)',
+  'rgba(2, 22, 99, 0.40)',
+  'rgba(1, 11, 58, 0.88)',
 ] as const;
 
-export const KIOSK_CARD_GRADIENT_LOCATIONS = [0, 0.32, 0.70, 1.0] as const;
+export const KIOSK_CARD_GRADIENT_LOCATIONS = [0, 0.30, 0.68, 1.0] as const;
 
 /**
- * Derives a smooth 4-stop scattered gradient matching the specific theme color of the category's picture.
- * Diffuses from transparent at the top to a rich, deep base tone at the bottom for crisp lettering.
+ * Bottom scrim for photo cards. Uses a single brand-navy scrim for every
+ * category so the catalogue looks unified regardless of photo colour, while
+ * keeping white lettering at AA contrast.
  */
 export function getCategoryGradientColors(
-  cat?: Partial<KioskCategory | KioskSubCategory> | null
+  _cat?: Partial<KioskCategory | KioskSubCategory> | null
 ): [string, string, string, string] {
-  let hex = ((cat as Partial<KioskCategory>)?.color || '').trim();
-  if (!hex || !hex.startsWith('#')) {
-    const key = `${cat?.name || ''} ${cat?.code || ''} ${cat?.id || ''}`.toLowerCase();
-    if (key.includes('lightning') || key.includes('strike')) {
-      hex = '#D9531E';
-    } else if (key.includes('cable') || key.includes('tray') || key.includes('ladder')) {
-      hex = '#0D9488';
-    } else if (key.includes('enclosure') || key.includes('pit') || key.includes('box')) {
-      hex = '#2563EB';
-    } else {
-      hex = '#0D60AE';
-    }
-  }
-
-  let cleanHex = hex.replace('#', '').trim();
-  if (cleanHex.length === 3) {
-    cleanHex = cleanHex.split('').map((c: string) => c + c).join('');
-  }
-  const num = parseInt(cleanHex, 16);
-  const r = !isNaN(num) && cleanHex.length === 6 ? (num >> 16) & 255 : 13;
-  const g = !isNaN(num) && cleanHex.length === 6 ? (num >> 8) & 255 : 96;
-  const b = !isNaN(num) && cleanHex.length === 6 ? num & 255 : 174;
-
-  const darkR = Math.round(r * 0.48);
-  const darkG = Math.round(g * 0.48);
-  const darkB = Math.round(b * 0.48);
-
-  const deepestR = Math.round(r * 0.20);
-  const deepestG = Math.round(g * 0.20);
-  const deepestB = Math.round(b * 0.20);
-
   return [
-    'transparent',
-    `rgba(${r}, ${g}, ${b}, 0.38)`,
-    `rgba(${darkR}, ${darkG}, ${darkB}, 0.86)`,
-    `rgba(${deepestR}, ${deepestG}, ${deepestB}, 0.98)`,
+    'rgba(1, 11, 58, 0)',
+    'rgba(1, 11, 58, 0.28)',
+    'rgba(2, 22, 99, 0.78)',
+    'rgba(1, 11, 58, 0.96)',
   ];
 }
 

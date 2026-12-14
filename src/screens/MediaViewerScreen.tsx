@@ -40,6 +40,7 @@ import { KioskProduct, KioskResponsiveMetrics, ProductMediaAsset } from '../type
 import { ThreeDModelViewer } from '../components/ThreeDModelViewer';
 import { InAppPdfViewer } from '../components/InAppPdfViewer';
 import { analyticsService } from '../services/analyticsService';
+import { KioskBrandStripe } from '../components/KioskBrandStripe';
 
 export interface UnifiedMediaItem {
   id: string;
@@ -198,9 +199,9 @@ const MediaThumbnailCard: React.FC<{
     const iconSize = isLandscape ? scaleFont(11) : scaleFont(13);
     switch (item.type) {
       case 'THREE_D':
-        return <Box size={iconSize} color="#38BDF8" strokeWidth={2.4} />;
+        return <Box size={iconSize} color="#F4AD21" strokeWidth={2.4} />;
       case 'VIDEO':
-        return <Video size={iconSize} color="#F43F5E" strokeWidth={2.4} />;
+        return <Video size={iconSize} color="#C8102E" strokeWidth={2.4} />;
       case 'PDF':
         return <FileText size={iconSize} color="#10B981" strokeWidth={2.4} />;
       default:
@@ -233,7 +234,7 @@ const MediaThumbnailCard: React.FC<{
                 <Image source={{ uri: item.thumbnailUrl }} style={styles.thumbnailImage} resizeMode="cover" />
               ) : null}
               <View style={styles.thumbnail3DOverlay}>
-                <Box size={isLandscape ? scaleFont(15) : scaleFont(18)} color="#38BDF8" strokeWidth={2.5} />
+                <Box size={isLandscape ? scaleFont(15) : scaleFont(18)} color="#F4AD21" strokeWidth={2.5} />
               </View>
             </View>
           ) : item.type === 'VIDEO' ? (
@@ -624,8 +625,12 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
         )}
       </View>
 
+      <KioskBrandStripe />
+
+      {/* Body: landscape = full-height stage + side media rail; portrait = stage over bottom strip */}
+      <View style={{ flex: 1, flexDirection: isLandscape ? 'row' : 'column' }}>
       {/* Main Center Stage with Crossfade Animation */}
-      <View style={styles.mainStageWrapper}>
+      <View style={[styles.mainStageWrapper, isLandscape && { width: undefined }]}>
         <Animated.View
           style={[
             styles.stageAnimatedContainer,
@@ -706,24 +711,30 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
       </View>
 
       {/* Bottom Media Icon Strip / Gallery Carousel (Themed to Excel Earthing) */}
-      <View style={[styles.thumbnailStripContainer, isLandscape && styles.thumbnailStripContainerLandscape]}>
+      <View
+        style={[
+          styles.thumbnailStripContainer,
+          isLandscape && [styles.thumbnailStripContainerLandscape, { width: scaleSpacing(132) }],
+        ]}
+      >
         <View style={[styles.stripHeaderRow, isLandscape && styles.stripHeaderRowLandscape]}>
           <View style={styles.stripTitleRow}>
-            <Sparkles size={isLandscape ? scaleFont(12) : scaleFont(14)} color="#FFC107" strokeWidth={2.4} />
+            <Sparkles size={isLandscape ? scaleFont(12) : scaleFont(14)} color="#F4AD21" strokeWidth={2.4} />
             <Text style={[styles.stripTitle, { fontSize: isLandscape ? scaleFont(11) : scaleFont(12.5) }]}>
-              All Product Media Assets
+              {isLandscape ? 'Media' : 'All Product Media Assets'}
             </Text>
           </View>
           <Text style={[styles.stripCounterText, { fontSize: isLandscape ? scaleFont(10.5) : scaleFont(11.5) }]}>
-            Item {activeIndex + 1} of {mediaList.length}
+            {isLandscape ? `${activeIndex + 1} / ${mediaList.length}` : `Item ${activeIndex + 1} of ${mediaList.length}`}
           </Text>
         </View>
 
         <ScrollView
           ref={scrollViewRef}
-          horizontal
+          horizontal={!isLandscape}
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.thumbnailScrollContent}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.thumbnailScrollContent, isLandscape && styles.thumbnailScrollContentVertical]}
         >
           {mediaList.map((item) => (
             <MediaThumbnailCard
@@ -737,6 +748,7 @@ function isSameMediaUrl(url1?: string, url2?: string): boolean {
           ))}
         </ScrollView>
       </View>
+      </View>
     </View>
   );
 };
@@ -749,9 +761,9 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
   },
   headerBar: {
-    backgroundColor: '#0F172A',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: kioskColors.brandNavy,
+    borderBottomWidth: 0,
+    borderBottomColor: 'transparent',
     zIndex: 20,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
@@ -760,7 +772,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   headerBarLandscape: {
-    height: 64,
+    height: 60,
     paddingHorizontal: 20,
     justifyContent: 'center',
   },
@@ -817,14 +829,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#0284C7',
+    backgroundColor: '#002581',
     paddingLeft: 6,
     paddingRight: 16,
     height: 40,
     borderRadius: kioskRadii.full,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.25)',
-    shadowColor: '#0284C7',
+    shadowColor: '#002581',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.35,
     shadowRadius: 5,
@@ -866,11 +878,11 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: kioskRadii.full,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.45)',
+    borderColor: 'rgba(244, 173, 33, 0.45)',
     alignSelf: 'flex-start',
   },
   categoryPillText: {
-    color: '#38BDF8',
+    color: '#F4AD21',
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
@@ -905,21 +917,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    backgroundColor: 'rgba(244, 173, 33, 0.14)',
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: kioskRadii.full,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.4)',
+    borderColor: 'rgba(244, 173, 33, 0.4)',
   },
   livePulseDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F4AD21',
   },
   liveBadgeText: {
-    color: '#38BDF8',
+    color: '#F4AD21',
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
@@ -953,7 +965,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(244, 63, 94, 0.4)',
   },
   liveVideoBadgeText: {
-    color: '#F43F5E',
+    color: '#C8102E',
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
@@ -962,15 +974,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    backgroundColor: 'rgba(244, 173, 33, 0.14)',
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: kioskRadii.full,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.4)',
+    borderColor: 'rgba(244, 173, 33, 0.4)',
   },
   liveImageBadgeText: {
-    color: '#38BDF8',
+    color: '#F4AD21',
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
@@ -1126,9 +1138,9 @@ const styles = StyleSheet.create({
     ...kioskShadows.subtle,
   },
   thumbnailCardActive: {
-    borderColor: '#0D60AE',
-    backgroundColor: '#1E2B58',
-    shadowColor: '#0D60AE',
+    borderColor: '#002581',
+    backgroundColor: '#021663',
+    shadowColor: '#002581',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.45,
     shadowRadius: 10,
@@ -1224,20 +1236,33 @@ const styles = StyleSheet.create({
     width: 24,
     height: 3,
     borderRadius: 2,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F4AD21',
     marginTop: 4,
   },
   thumbnailStripContainerLandscape: {
-    paddingTop: 6,
-    paddingBottom: 8,
-    paddingHorizontal: 12,
+    height: '100%',
+    paddingTop: 12,
+    paddingBottom: 12,
+    paddingHorizontal: 10,
+    borderTopWidth: 0,
+    borderLeftWidth: 1,
+    borderLeftColor: 'rgba(255, 255, 255, 0.08)',
   },
   stripHeaderRowLandscape: {
-    marginBottom: 4,
+    marginBottom: 10,
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 2,
+  },
+  thumbnailScrollContentVertical: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 10,
   },
   thumbnailTouchWrapperLandscape: {
-    minWidth: 80,
-    maxWidth: 92,
+    minWidth: 0,
+    maxWidth: undefined,
+    width: '100%',
   },
   thumbnailCardLandscape: {
     padding: 3,

@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 
 /**
  * Isolated process watchdog service (`:kiosk_watchdog`).
@@ -41,10 +42,137 @@ class KioskWatchdogService : Service() {
                     putExtra("EXTRA_REASON", reason)
                     putExtra("EXTRA_CRASHED_PID", crashedPid)
                 }
-                context.startService(intent)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        ContextCompat.startForegroundService(context, intent)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "startForegroundService failed, trying startService: ${e.message}")
+                        context.startService(intent)
+                    }
+                } else {
+                    context.startService(intent)
+                }
                 Log.i(TAG, "Triggered KioskWatchdogService start. Reason: $reason (crashedPid: $crashedPid)")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start KioskWatchdogService", e)
+            }
+        }
+
+        fun createBalOptionsBundle(): android.os.Bundle? {
+            return if (Build.VERSION.SDK_INT >= 36) {
+                ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                    )
+                    setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                    )
+                }.toBundle()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                @Suppress("DEPRECATION")
+                ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }.toBundle()
+            } else {
+                null
+            }
+        }
+
+        fun launchMainActivityNow(context: Context, reasonExtra: String = "EXTRA_RESTARTED_BY_WATCHDOG"): PendingIntent? {
+            val optionsBundle = createBalOptionsBundle()
+
+            try {
+                val launchIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+                    ?: Intent(context, MainActivity::class.java)).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    )
+                    putExtra(reasonExtra, true)
+                }
+                if (optionsBundle != null) {
+                    context.startActivity(launchIntent, optionsBundle)
+                } else {
+                    context.startActivity(launchIntent)
+                }
+                Log.i(TAG, "Dispatched immediate MainActivity start ($reasonExtra).")
+            } catch (e: Exception) {
+                Log.w(TAG, "Direct startActivity failed ($reasonExtra): ${e.message}")
+            }
+
+            return try {
+                val piIntent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    )
+                    putExtra(reasonExtra, true)
+                }
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val pendingIntent = PendingIntent.getActivity(context, 8888, piIntent, flags, optionsBundle)
+                if (optionsBundle != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    pendingIntent.send(context, 0, null, null, null, null, optionsBundle)
+                } else {
+                    pendingIntent.send()
+                }
+                Log.i(TAG, "Dispatched BAL PendingIntent ($reasonExtra).")
+                pendingIntent
+            } catch (e: Exception) {
+                Log.w(TAG, "BAL PendingIntent dispatch failed ($reasonExtra): ${e.message}")
+                null
+            }
+        }
+
+        fun scheduleAlarmRestart(
+            context: Context,
+            delayMs: Long,
+            reasonExtra: String = "EXTRA_RESTARTED_POST_CRASH"
+        ) {
+            try {
+                val optionsBundle = createBalOptionsBundle()
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    )
+                    putExtra(reasonExtra, true)
+                }
+                val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                } else {
+                    PendingIntent.FLAG_ONE_SHOT
+                }
+                val pendingIntent = PendingIntent.getActivity(context, 7777, intent, pendingFlags, optionsBundle)
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                val triggerTime = System.currentTimeMillis() + delayMs
+
+                val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+                if (canExact) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                    } else {
+                        alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                    }
+                    Log.i(TAG, "Scheduled exact AlarmManager restart in ${delayMs}ms ($reasonExtra).")
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                    Log.i(TAG, "Scheduled inexact AlarmManager restart in ${delayMs}ms ($reasonExtra).")
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to schedule AlarmManager restart ($reasonExtra)", e)
             }
         }
 
@@ -153,86 +281,28 @@ class KioskWatchdogService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun relaunchApp() {
-        // Build BAL (Background Activity Launch) allowed ActivityOptions bundle
-        val optionsBundle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ActivityOptions.makeBasic().apply {
-                setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                )
-            }.toBundle()
-        } else {
-            null
-        }
+        // Strategy 1 & 2A: Direct Activity Launch + BAL PendingIntent via shared helper
+        val fullScreenPending = launchMainActivityNow(this, "EXTRA_RESTARTED_BY_WATCHDOG")
 
-        // Strategy 1: Standard Activity Launch Intent
-        try {
-            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                )
-                putExtra("EXTRA_RESTARTED_BY_WATCHDOG", true)
-            }
-            if (launchIntent != null) {
-                if (optionsBundle != null) {
-                    startActivity(launchIntent, optionsBundle)
-                } else {
-                    startActivity(launchIntent)
-                }
-                Log.i(TAG, "Strategy 1: Fired package launchIntent.")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Strategy 1 (startActivity) failed: ${e.message}")
-        }
-
-        // Strategy 2: High-Priority FullScreen PendingIntent & Direct Send
-        // Bypasses Android 10-16 Background Activity Start restrictions
-        try {
-            val mainIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                )
-                putExtra("EXTRA_RESTARTED_BY_WATCHDOG", true)
-            }
-            val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val fullScreenPending = PendingIntent.getActivity(this, 8888, mainIntent, pendingFlags)
-
-            // A) Send PendingIntent directly with background activity start permissions
+        // Strategy 2B: High-priority full-screen intent notification fallback
+        if (fullScreenPending != null) {
             try {
-                if (optionsBundle != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    fullScreenPending.send(this, 0, null, null, null, null, optionsBundle)
-                } else {
-                    fullScreenPending.send()
-                }
-                Log.i(TAG, "Strategy 2A: Direct PendingIntent.send() dispatched.")
-            } catch (sendErr: Exception) {
-                Log.w(TAG, "Strategy 2A direct send failed: ${sendErr.message}")
+                val fullScreenNotification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("Kiosk Display Recovery")
+                    .setContentText("Restoring kiosk screen...")
+                    .setPriority(NotificationCompat.PRIORITY_MAX)
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setFullScreenIntent(fullScreenPending, true)
+                    .setAutoCancel(true)
+                    .build()
+
+                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                notificationManager.notify(NOTIFICATION_ID + 1, fullScreenNotification)
+                Log.i(TAG, "Strategy 2B: Full-screen notification posted.")
+            } catch (e: Exception) {
+                Log.w(TAG, "Strategy 2B (fullScreenIntent) failed: ${e.message}")
             }
-
-            // B) Also post high-priority full-screen intent notification
-            val fullScreenNotification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Kiosk Display Recovery")
-                .setContentText("Restoring kiosk screen...")
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setFullScreenIntent(fullScreenPending, true)
-                .setAutoCancel(true)
-                .build()
-
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.notify(NOTIFICATION_ID + 1, fullScreenNotification)
-            Log.i(TAG, "Strategy 2B: Full-screen notification posted.")
-        } catch (e: Exception) {
-            Log.w(TAG, "Strategy 2 (fullScreenIntent) failed: ${e.message}")
         }
 
         // Strategy 3: Root or Shell 'am start'
@@ -260,6 +330,7 @@ class KioskWatchdogService : Service() {
         try {
             val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             if (activityManager != null) {
+                var hasLiveMainProcess = false
                 val processes = activityManager.runningAppProcesses
                 if (processes != null) {
                     for (appProcess in processes) {
@@ -268,6 +339,7 @@ class KioskWatchdogService : Service() {
                                 Log.d(TAG, "Ignoring dying pid $ignoreCrashedPid in process check")
                                 continue
                             }
+                            hasLiveMainProcess = true
                             if (appProcess.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
                                 isAppInForeground = true
                                 return true
@@ -276,16 +348,18 @@ class KioskWatchdogService : Service() {
                     }
                 }
 
-                // Check via AppTasks
-                val appTasks = activityManager.appTasks
-                if (appTasks != null && appTasks.isNotEmpty()) {
-                    for (task in appTasks) {
-                        val taskInfo = task.taskInfo ?: continue
-                        val topActivity = taskInfo.topActivity
-                        if (topActivity != null && topActivity.packageName == packageName) {
-                            if (taskInfo.isVisible) {
-                                isAppInForeground = true
-                                return true
+                // Check via AppTasks only when a non-crashed main process is actually alive
+                if (hasLiveMainProcess) {
+                    val appTasks = activityManager.appTasks
+                    if (appTasks != null && appTasks.isNotEmpty()) {
+                        for (task in appTasks) {
+                            val taskInfo = task.taskInfo ?: continue
+                            val topActivity = taskInfo.topActivity
+                            if (topActivity != null && topActivity.packageName == packageName) {
+                                if (taskInfo.isVisible) {
+                                    isAppInForeground = true
+                                    return true
+                                }
                             }
                         }
                     }

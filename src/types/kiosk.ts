@@ -79,6 +79,11 @@ export interface MediaLibraryAsset {
   category_name?: string;
   category_code?: string;
   sub_category_name?: string;
+  /** Set when the asset belongs to a sub-product (variant); product_name then holds the sub-product name. */
+  variant_id?: string;
+  variant_name?: string;
+  parent_product_id?: string;
+  parent_product_name?: string;
   created_at?: string;
   updated_at?: string;
 }

@@ -46,6 +46,7 @@ import { ExcelLogoSvg, SinceLogoSvg } from '../components/SvgLogos';
 import { KioskGlobalSearchBar } from '../components/KioskGlobalSearchBar';
 import { analyticsService } from '../services/analyticsService';
 import { useAppVersion } from '../hooks/useAppVersion';
+import { KioskBrandStripe } from '../components/KioskBrandStripe';
 
 type DetailTabKey = 'features' | 'specifications' | 'certifications' | 'in_house_tests' | 'applicable_areas';
 
@@ -66,7 +67,7 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
   onOpenMediaViewer,
   onSelectProduct,
 }) => {
-  const { isLandscape, scaleFont, scaleSpacing, crispTextProps } = metrics;
+  const { isLandscape, scaleFont, scaleSpacing, crispTextProps, width: screenWidth } = metrics;
   const appVersion = useAppVersion();
   const [isWhiteboardOpen, setIsWhiteboardOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -537,7 +538,7 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
     <View style={styles.rootContainer}>
       {/* Background Gradient */}
       <LinearGradient
-        colors={['#F8FAFC', '#F0F6FF', '#E8EFF8']}
+        colors={['#F8FAFC', '#F3F4F7', '#EBEDF1']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
@@ -551,15 +552,15 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
         <>
           {/* LANDSCAPE TOP HEADER WITH GRADIENT BLUE BACKGROUND */}
           <LinearGradient
-            colors={['#0A4482', '#0D60AE', '#217FD9']}
+            colors={['#021663', '#002581']}
             start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0.8 }}
-            style={styles.landscapeTopHeader}
+            end={{ x: 1, y: 0 }}
+            style={[styles.landscapeTopHeader, { height: scaleSpacing(60) }]}
           >
             <View style={styles.logoSection}>
               <ExcelLogoSvg
-                width={scaleSpacing(152)}
-                height={scaleSpacing(40)}
+                width={scaleSpacing(160)}
+                height={scaleSpacing(42)}
               />
             </View>
 
@@ -599,6 +600,7 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
               </TouchableOpacity>
             </View>
           </LinearGradient>
+          <KioskBrandStripe />
 
           {/* LANDSCAPE SUB-HEADER */}
           <View style={styles.productSubHeader}>
@@ -613,16 +615,16 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
         <>
           {/* PORTRAIT EXPANDED TOP HEADER WITH GRADIENT BLUE BACKGROUND */}
           <LinearGradient
-            colors={['#0A4482', '#0D60AE', '#217FD9']}
+            colors={['#021663', '#002581']}
             start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0.85 }}
-            style={[styles.portraitExpandedHeaderBg, { minHeight: scaleSpacing(110) }]}
+            end={{ x: 1, y: 0 }}
+            style={[styles.portraitExpandedHeaderBg, { minHeight: scaleSpacing(92) }]}
           >
             <View style={styles.portraitHeaderTopRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <ExcelLogoSvg
-                  width={scaleSpacing(130)}
-                  height={scaleSpacing(36)}
+                  width={Math.min(scaleSpacing(165), Math.round(screenWidth * 0.34))}
+                  height={Math.min(scaleSpacing(44), Math.round(screenWidth * 0.34 * 0.265))}
                 />
               </View>
 
@@ -659,6 +661,7 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
               </View>
             </View>
           </LinearGradient>
+          <KioskBrandStripe />
 
           {/* Expandable Search Input in Portrait */}
           {isSearchOpen && (
@@ -898,7 +901,7 @@ export const ProductDetailScreen: React.FC<ProductDetailScreenProps> = ({
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     accessibilityLabel="Scroll tabs right"
                   >
-                    <ChevronRight size={scaleFont(16)} color="#0D60AE" strokeWidth={2.6} />
+                    <ChevronRight size={scaleFont(16)} color="#002581" strokeWidth={2.6} />
                   </TouchableOpacity>
                 )}
               </View>
@@ -1202,7 +1205,7 @@ const styles = StyleSheet.create({
     height: 52,
     zIndex: 1000,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+    borderBottomColor: 'transparent',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
@@ -1228,12 +1231,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   homeBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: kioskRadii.md,
+    width: 40,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderWidth: 0,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -1274,8 +1277,8 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 13,
-    height: 36,
-    borderRadius: kioskRadii.md,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
@@ -1283,7 +1286,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   landscapeWhiteboardBtnText: {
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     fontWeight: '700',
     includeFontPadding: false,
   },
@@ -1295,7 +1298,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'hidden',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.18)',
+    borderBottomColor: 'transparent',
   },
   portraitExpandedHeaderBgImage: {
     width: '100%',
@@ -1308,8 +1311,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 24,
-    paddingBottom: 16,
+    paddingTop: 18,
+    paddingBottom: 14,
   },
   portraitOfficialWhiteLogoImg: {
     width: 130,
@@ -1326,8 +1329,8 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 12,
-    height: 36,
-    borderRadius: kioskRadii.full,
+    height: 40,
+    borderRadius: kioskRadii.sm,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
@@ -1335,12 +1338,12 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   portraitHeaderPillBtnText: {
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     fontWeight: '700',
   },
   portraitSearchBarWrapper: {
     width: '100%',
-    backgroundColor: '#0D60AE',
+    backgroundColor: '#002581',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderBottomWidth: 1,
@@ -1393,7 +1396,7 @@ const styles = StyleSheet.create({
   productSubHeaderTitle: {
     flex: 1,
     fontWeight: '800',
-    color: kioskColors.textPrimary,
+    color: kioskColors.brandNavy,
     letterSpacing: -0.2,
     includeFontPadding: false,
   },
@@ -1526,9 +1529,9 @@ const styles = StyleSheet.create({
   },
   variantBoxActive: {
     borderWidth: 2,
-    borderColor: '#0284C7',
-    backgroundColor: '#F0F9FF',
-    shadowColor: '#0284C7',
+    borderColor: '#002581',
+    backgroundColor: '#EEF1F8',
+    shadowColor: '#002581',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.12,
     shadowRadius: 4,
@@ -1571,21 +1574,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   variantNameTextActive: {
-    color: '#0284C7',
+    color: '#002581',
   },
   variantNameTextInactive: {
     color: '#1E293B',
   },
   baseBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: '#E0F2FE',
+    backgroundColor: '#E4E8F4',
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 4,
     marginTop: 3,
   },
   baseBadgeText: {
-    color: '#0369A1',
+    color: '#021663',
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
@@ -1602,7 +1605,7 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: '#0284C7',
+    backgroundColor: '#002581',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1911,9 +1914,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EEF1F8',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#CBD3EA',
     borderRadius: kioskRadii.md,
     paddingVertical: 10,
     paddingHorizontal: 14,
@@ -1923,7 +1926,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: '#DBEAFE',
+    backgroundColor: '#DDE3F2',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -362,7 +362,7 @@ export const AnimatedSplashScreen: React.FC<AnimatedSplashScreenProps> = ({ onFi
                 ]}
                 pointerEvents="none"
               >
-                <Zap size={22} color="#FFD700" fill="#FFC107" />
+                <Zap size={22} color="#FFD700" fill="#F4AD21" />
               </Animated.View>
             </Animated.View>
           </View>
@@ -454,7 +454,7 @@ export const AnimatedSplashScreen: React.FC<AnimatedSplashScreenProps> = ({ onFi
         {/* Bottom Interactive Skip Hint */}
         <Animated.View style={[styles.bottomBar, { opacity: logoTextOpacity }]}>
           <View style={styles.skipPill}>
-            <Zap size={13} color="#FFC107" />
+            <Zap size={13} color="#F4AD21" />
             <Text style={styles.skipText}>
               {isTV ? 'Press OK to Skip' : 'Touch Screen to Enter'}
             </Text>
@@ -593,26 +593,26 @@ const styles = StyleSheet.create({
   groundStem: {
     width: 2,
     height: 8,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F4AD21',
   },
   groundLine1: {
     width: 24,
     height: 2,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F4AD21',
     borderRadius: 1,
     marginTop: 1,
   },
   groundLine2: {
     width: 16,
     height: 2,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F4AD21',
     borderRadius: 1,
     marginTop: 2,
   },
   groundLine3: {
     width: 8,
     height: 2,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#F4AD21',
     borderRadius: 1,
     marginTop: 2,
   },
@@ -656,7 +656,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(212, 175, 55, 0.4)',
   },
   skipText: {
-    color: '#FFC107',
+    color: '#F4AD21',
     fontSize: 11.5,
     fontWeight: '800',
     letterSpacing: 0.8,

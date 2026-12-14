@@ -759,6 +759,12 @@ export async function saveCachedMediaLibrary(
   }
 }
 
+/** True for placeholder titles the normaliser assigns when the CMS left the title blank. */
+function isGenericMediaTitle(title?: string): boolean {
+  const t = (title || '').trim().toLowerCase();
+  return !t || t === 'media asset' || t === 'variant media asset';
+}
+
 /**
  * Extracts all valid visual media assets (product images, variant images, gallery media, brochures)
  * from KioskProduct objects while strictly excluding 3D model assets.
@@ -813,20 +819,34 @@ export function extractMediaAssetsFromProducts(products: KioskProduct[]): MediaL
 
         seenUrls.add(cleanUrl);
         const isPdf = m.asset_type === 'PDF_BROCHURE' || m.asset_type === 'TECH_SHEET' || lower.endsWith('.pdf');
+        // Media uploaded on the main product but tagged to a sub-product belongs to that sub-product
+        const ownerVariant = m.variantId
+          ? product.variants?.find((v) => v && String(v.id) === String(m.variantId))
+          : undefined;
+        const ownerName = ownerVariant?.name || product.name;
         assets.push({
           id: m.id || `prod-media-${product.id}-${i}`,
-          title: m.title || product.name,
+          title: isGenericMediaTitle(m.title) ? ownerName : m.title,
           asset_type: isPdf ? 'PDF_BROCHURE' : 'IMAGE',
           asset_type_display: isPdf ? 'Brochure' : 'Image',
           file_url: cleanUrl,
           thumbnail_url: isPdf ? undefined : cleanUrl,
           product_id: product.id,
-          product_name: product.name,
-          product_sku: product.sku,
+          product_name: ownerName,
+          product_sku: ownerVariant?.sku || product.sku,
           category_id: prodCategory,
           category_name: prodCategoryName,
           category_code: product.categoryCode,
-          description: m.description || product.description,
+          sub_category_name: product.subCategoryName || product.subCategory,
+          description: m.description || ownerVariant?.description || product.description,
+          ...(ownerVariant
+            ? {
+                variant_id: String(ownerVariant.id),
+                variant_name: ownerVariant.name,
+                parent_product_id: product.id,
+                parent_product_name: product.name,
+              }
+            : {}),
         });
       }
     }
@@ -888,18 +908,23 @@ export function extractMediaAssetsFromProducts(products: KioskProduct[]): MediaL
             seenUrls.add(cleanUrl);
             assets.push({
               id: `variant-img-${variant.id || `${product.id}-${vIdx}`}`,
-              title: `${product.name} - ${variant.name}`,
+              title: variant.name || product.name,
               asset_type: 'IMAGE',
               asset_type_display: 'Image',
               file_url: cleanUrl,
               thumbnail_url: cleanUrl,
               product_id: product.id,
-              product_name: product.name,
+              product_name: variant.name || product.name,
               product_sku: variant.sku || product.sku,
               category_id: prodCategory,
               category_name: prodCategoryName,
               category_code: product.categoryCode,
+              sub_category_name: product.subCategoryName || product.subCategory,
               description: variant.description || product.description,
+              variant_id: variant.id ? String(variant.id) : undefined,
+              variant_name: variant.name,
+              parent_product_id: product.id,
+              parent_product_name: product.name,
             });
           }
         }
@@ -917,13 +942,18 @@ export function extractMediaAssetsFromProducts(products: KioskProduct[]): MediaL
             const isPdf = vm.asset_type === 'PDF_BROCHURE' || vm.asset_type === 'TECH_SHEET' || lower.endsWith('.pdf');
             assets.push({
               id: vm.id || `variant-media-${variant.id || vIdx}-${mIdx}`,
-              title: vm.title || `${product.name} - ${variant.name}`,
+              title: isGenericMediaTitle(vm.title) ? variant.name || product.name : vm.title,
               asset_type: isPdf ? 'PDF_BROCHURE' : 'IMAGE',
               asset_type_display: isPdf ? 'Brochure' : 'Image',
               file_url: cleanUrl,
               thumbnail_url: isPdf ? undefined : cleanUrl,
               product_id: product.id,
-              product_name: product.name,
+              product_name: variant.name || product.name,
+              variant_id: variant.id ? String(variant.id) : undefined,
+              variant_name: variant.name,
+              parent_product_id: product.id,
+              parent_product_name: product.name,
+              sub_category_name: product.subCategoryName || product.subCategory,
               product_sku: variant.sku || product.sku,
               category_id: prodCategory,
               category_name: prodCategoryName,
